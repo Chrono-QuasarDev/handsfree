@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -21,12 +22,20 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.handsfree.capture.CaptureState
 import java.io.File
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CaptureState.init(applicationContext)
         setContent {
             val uiState by CaptureState.state.collectAsState()
+            LaunchedEffect(uiState.isArmed) {
+                while (uiState.isArmed) {
+                    delay(1_000L)
+                    CaptureState.isArmed()
+                }
+            }
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Column(
@@ -38,8 +47,12 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Text(text = "Project Handsfree", style = MaterialTheme.typography.headlineSmall)
                         Text(text = uiState.statusText)
-                        Button(onClick = { CaptureState.arm() }) {
-                            Text(text = "Arm capture")
+                        Button(
+                            onClick = {
+                                if (uiState.isArmed) CaptureState.disarm() else CaptureState.arm()
+                            },
+                        ) {
+                            Text(text = if (uiState.isArmed) "Disarm capture" else "Arm capture")
                         }
                         uiState.lastCaptureFile?.let { file ->
                             OutlinedButton(onClick = { shareCapture(file) }) {
