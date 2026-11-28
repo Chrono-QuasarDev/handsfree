@@ -166,6 +166,8 @@ class FlowEngine(
     }
 
     private companion object {
+        // Load-bearing on MTN Ghana's most common money flow: page 1 truncates at "Enter MM"
+        // before page 2 ("PIN or 2 to cancel."), so \benter\s+mm\b is the primary PIN signal on page 1.
         val PIN_PHRASE_REGEX = Regex(
             "\\b(?:pin(?:\\s+code)?|mm\\s+pin|password|passcode|secret(?:\\s+code)?|enter\\s+mm)\\b",
             RegexOption.IGNORE_CASE,
@@ -179,7 +181,7 @@ class FlowEngine(
             RegexOption.IGNORE_CASE,
         )
         val DANGLING_LABEL_REGEX = Regex(
-            "(?:\\btransaction\\s+id|\\breference\\s+id|\\bref|:)\\s*$",
+            "(?:\\btransaction\\s+id|\\breference\\s+id|\\bref)\\s*$",
             RegexOption.IGNORE_CASE,
         )
     }

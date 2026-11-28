@@ -21,7 +21,10 @@ class PinGateP0Test {
             messageText = "PIN or 2 to cancel.",
             options = listOf(Option(1, "1 Accept"), Option(2, "2 Cancel")),
         )
-        assertEquals(EngineResult.Halted(HaltReason.PinGate), engine.onScreen(screen))
+        val result = engine.onScreen(screen)
+        assertEquals(EngineResult.Halted(HaltReason.PinGate), result)
+        assertFalse(result is EngineResult.Action.TapOption)
+        assertFalse(result is EngineResult.Action.TypeText)
     }
 
     @Test
@@ -138,5 +141,69 @@ class PinGateP0Test {
             inputField = InputField(isPassword = false, hint = null),
         )
         assertEquals(EngineResult.Halted(HaltReason.NoRule), engine.onScreen(screen))
+    }
+
+    @Test
+    fun moreOptionUsesItsOwnKey_notHardcodedHash() {
+        val engine = flow(Step(expectOption = "More"))
+        val screen = UssdScreen(
+            sourcePackage = "com.android.phone",
+            messageText = "Select option",
+            options = listOf(Option(1, "1. Bundles"), Option(99, "99 More")),
+        )
+        assertEquals(EngineResult.Action.TapOption("99 More"), engine.onScreen(screen))
+    }
+
+    @Test
+    fun noPagingOnResultScreen() {
+        val engine = flow(Step(typeValue = "100"))
+        val screen = UssdScreen(
+            sourcePackage = "com.android.phone",
+            messageText = "Receipt summary\n# for next",
+            options = emptyList(),
+            inputField = InputField(isPassword = false, hint = null),
+        )
+        val result = engine.onScreen(screen)
+        assertEquals(EngineResult.Halted(HaltReason.NoRule), result)
+        assertFalse(result is EngineResult.Action.TapOption)
+        assertFalse(result is EngineResult.Action.TypeText)
+    }
+
+    @Test
+    fun noPagingWhenNoMoreOption() {
+        val engine = flow(Step(expectOption = "Check Balance"))
+        val screen = UssdScreen(
+            sourcePackage = "com.android.phone",
+            messageText = "Select option",
+            options = listOf(Option(1, "1 A"), Option(2, "2 B")),
+        )
+        val result = engine.onScreen(screen)
+        assertEquals(EngineResult.Halted(HaltReason.NoRule), result)
+        assertFalse(result is EngineResult.Action.TapOption)
+    }
+
+    @Test
+    fun pinPromptAfterPaging_haltsBeforeSending() {
+        val engine = flow(
+            Step(expectOption = "More"),
+            Step(expectOption = "Accept"),
+        )
+        val page1 = UssdScreen(
+            sourcePackage = "com.android.phone",
+            messageText = "Menu",
+            options = listOf(Option(1, "1. Info"), Option(null, "#. More")),
+        )
+        assertEquals(EngineResult.Action.TapOption("#. More"), engine.onScreen(page1))
+
+        val page2 = UssdScreen(
+            sourcePackage = "com.android.phone",
+            messageText = "PIN or 2 to cancel.",
+            options = listOf(Option(1, "1 Accept"), Option(2, "2 Cancel")),
+            inputField = InputField(isPassword = false, hint = null),
+        )
+        val result = engine.onScreen(page2)
+        assertEquals(EngineResult.Halted(HaltReason.PinGate), result)
+        assertFalse(result is EngineResult.Action.TapOption)
+        assertFalse(result is EngineResult.Action.TypeText)
     }
 }
