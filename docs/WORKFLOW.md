@@ -47,6 +47,8 @@ For every engine card, the planner supplies the **complete literal test file**. 
 - makes it pass with the minimum correct implementation.
 If a test appears wrong: **stop, report to supervisor, do not modify.** A builder with no judgment is only as safe as the walls around it. These tests are the walls.
 
+**P0 amendment (2026-11-28):** `PinGateP0Test.kt` joins the permanent frozen list. Real SM-A175F captures falsified E4's premise that MTN Ghana PIN prompts set `isPassword = true` (`PIN or 2 to cancel.` and `Enter MM` arrive with `isPassword = false, hint = null`). This was a specification premise correction, not a code defect; the frozen-tests-only-for-the-safety-core principle remains unchanged.
+
 ## 6. Planner review protocol (every PR)
 
 - Read the full diff. Engine diffs are reviewed line by line.
