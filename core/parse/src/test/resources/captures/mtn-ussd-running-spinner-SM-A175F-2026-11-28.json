@@ -1,0 +1,37 @@
+{
+    "capturedAt": "2026-11-28T14:33:06.892840Z",
+    "deviceModel": "samsung SM-A175F",
+    "androidVersion": "17",
+    "sourcePackage": "com.android.phone",
+    "windowClassName": "android.widget.FrameLayout",
+    "nodeCount": 3,
+    "root": {
+        "className": "android.widget.FrameLayout",
+        "text": null,
+        "contentDescription": null,
+        "hintText": null,
+        "isPassword": false,
+        "isEditable": false,
+        "isClickable": false,
+        "children": [
+            {
+                "className": "android.widget.ProgressBar",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false
+            },
+            {
+                "className": "android.widget.TextView",
+                "text": "USSD code running…",
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false
+            }
+        ]
+    }
+}

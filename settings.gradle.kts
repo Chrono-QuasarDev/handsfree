@@ -23,4 +23,5 @@ dependencyResolutionManagement {
 rootProject.name = "handsfree"
 include(":app")
 include(":core:model")
+include(":core:parse")
 include(":core:engine")
