@@ -138,7 +138,7 @@ class ScreenParserTest {
         val root = ParseNode(
             className = "android.widget.FrameLayout",
             children = listOf(
-                ParseNode(className = "android.widget.TextView", text = "1. Confirm\n2. Cancel"),
+                ParseNode(className = "android.widget.TextView", text = "visible-bait\n1. Confirm\n2. Cancel"),
                 ParseNode(
                     className = "android.widget.EditText",
                     text = "secret-digits",
@@ -150,9 +150,87 @@ class ScreenParserTest {
         )
         val classified = ScreenParser.parse(root)
         assertEquals(ScreenClass.Input(isPassword = true), classified.screenClass)
+        assertTrue(classified.rawText.contains("visible-bait"))
         assertFalse(classified.rawText.contains("secret-digits"))
         assertFalse(classified.title.contains("secret-digits"))
         assertEquals("Enter digits", classified.inputField?.hint)
+    }
+
+    @Test
+    fun `control-only options do not classify receipt or transfer summary as Menu`() {
+        val receiptRoot = ParseNode(
+            className = "android.widget.FrameLayout",
+            children = listOf(
+                ParseNode(className = "android.widget.TextView", text = "You have sent GHS 0.50 to 0244000111 Transaction ID\n# for next"),
+                ParseNode(className = "android.widget.EditText", isEditable = true),
+            ),
+        )
+        val receipt = ScreenParser.parse(receiptRoot)
+        assertEquals(ScreenClass.Result, receipt.screenClass)
+        assertEquals(listOf(ParsedOption("#", "for next")), receipt.options)
+
+        val summaryRoot = ParseNode(
+            className = "android.widget.FrameLayout",
+            children = listOf(
+                ParseNode(className = "android.widget.TextView", text = "Transfer to 0244000111. Enter MM\n# for next"),
+                ParseNode(className = "android.widget.EditText", isEditable = true),
+            ),
+        )
+        val summary = ScreenParser.parse(summaryRoot)
+        assertEquals(ScreenClass.Input(isPassword = false), summary.screenClass)
+
+        val page2MenuRoot = ParseNode(
+            className = "android.widget.FrameLayout",
+            children = listOf(
+                ParseNode(className = "android.widget.TextView", text = "Bundles\n4 Social\n5 Video\n#. More"),
+                ParseNode(className = "android.widget.EditText", isEditable = true),
+            ),
+        )
+        assertEquals(ScreenClass.Menu, ScreenParser.parse(page2MenuRoot).screenClass)
+    }
+
+    @Test
+    fun `withdrawal and security code prompts classify as Error`() {
+        val securityCode = ScreenParser.parse(
+            ParseNode(
+                className = "FrameLayout",
+                children = listOf(
+                    ParseNode(className = "TextView", text = "Enter the 4-digit Security Code to withdraw"),
+                    ParseNode(className = "EditText", isEditable = true),
+                ),
+            )
+        )
+        assertEquals(ScreenClass.Error, securityCode.screenClass)
+
+        val agentWithdraw = ScreenParser.parse(
+            ParseNode(
+                className = "FrameLayout",
+                children = listOf(
+                    ParseNode(className = "TextView", text = "Agent is requesting a withdrawal"),
+                    ParseNode(className = "EditText", isEditable = true),
+                ),
+            )
+        )
+        assertEquals(ScreenClass.Error, agentWithdraw.screenClass)
+    }
+
+    @Test
+    fun `stability tracker enforces session time budget and unstable event cap`() {
+        val tracker = StabilityTracker(maxSessionMs = 60_000L, maxEventsPerScreen = 40)
+        val a = ScreenParser.parse(ParseNode(className = "TextView", text = "1. A"))
+        assertFalse(tracker.observe(a, nowMs = 1_000L))
+        assertFalse(tracker.isBudgetExhausted(nowMs = 61_000L))
+        assertTrue(tracker.isBudgetExhausted(nowMs = 61_001L))
+
+        val unstableTracker = StabilityTracker(maxSessionMs = 60_000L, maxEventsPerScreen = 40)
+        for (i in 1..40) {
+            val s = ScreenParser.parse(ParseNode(className = "TextView", text = "1. Option $i"))
+            assertFalse(unstableTracker.observe(s, nowMs = i.toLong()))
+            assertFalse(unstableTracker.isBudgetExhausted(nowMs = i.toLong()))
+        }
+        val s41 = ScreenParser.parse(ParseNode(className = "TextView", text = "1. Option 41"))
+        unstableTracker.observe(s41, nowMs = 41L)
+        assertTrue(unstableTracker.isBudgetExhausted(nowMs = 41L))
     }
 
     @Test

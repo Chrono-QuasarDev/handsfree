@@ -12,14 +12,14 @@ object ScreenParser {
         "you don't have enough",
     )
 
-    private val CREDIT_OFFER_PHRASES = listOf(
-        "advance",
-        "borrow",
-        "loan",
-        "credit",
-        "overdraft",
-        "xtratime",
-        "eligible",
+    private val SENSITIVE_PROMPT_REGEX = Regex(
+        "\\b(?:advance|borrow|loan|credit|overdraft|xtratime|eligible|withdraw|withdrawal|security\\s+code|agent)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val CONTROL_LABEL_REGEX = Regex(
+        "^(?:for\\s+next|more|next|back)$",
+        RegexOption.IGNORE_CASE,
     )
 
     private val WORKING_PHRASES = listOf(
@@ -76,7 +76,7 @@ object ScreenParser {
         if (state.hasPassword) return ScreenClass.Input(isPassword = true)
 
         val lower = rawText.lowercase()
-        if (FAILURE_PHRASES.any { lower.contains(it) } || CREDIT_OFFER_PHRASES.any { lower.contains(it) }) {
+        if (FAILURE_PHRASES.any { lower.contains(it) } || SENSITIVE_PROMPT_REGEX.containsMatchIn(rawText)) {
             return ScreenClass.Error
         }
 
@@ -84,11 +84,14 @@ object ScreenParser {
             return ScreenClass.Transient
         }
 
-        if (options.isNotEmpty()) {
+        // Only treat as Menu when at least one non-control option is present; paging-only markers (# for next) are not menus.
+        val hasRealOption = options.any { !isControlOption(it) }
+        if (hasRealOption) {
             return ScreenClass.Menu
         }
 
-        if (state.editText != null && lower.contains("thank you for using")) {
+        // Receipt screens can include an EditText or paging marker (# for next); check before Input(isPassword=false).
+        if (lower.contains("thank you for using") || lower.contains("you have sent")) {
             return ScreenClass.Result
         }
 
@@ -102,6 +105,9 @@ object ScreenParser {
 
         return ScreenClass.Unknown
     }
+
+    private fun isControlOption(option: ParsedOption): Boolean =
+        option.key == "#" || option.key == "0" || CONTROL_LABEL_REGEX.matches(option.label.trim())
 
     private fun collect(node: ParseNode, state: TreeSummary) {
         val cls = node.className.orEmpty()
