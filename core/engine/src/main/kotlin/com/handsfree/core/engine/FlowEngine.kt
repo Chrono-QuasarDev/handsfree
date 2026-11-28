@@ -34,6 +34,11 @@ class FlowEngine(
             return EngineResult.Halted(HaltReason.MaxSteps).also { terminal = it }
         }
 
+        // P0-R4: reply field with no real options and truncated/paged text must halt, never type or page.
+        if (isUnreadPrompt(screen)) {
+            return EngineResult.Halted(HaltReason.NoRule).also { terminal = it }
+        }
+
         if (cursor >= flow.steps.size) {
             return EngineResult.Done.also { terminal = it }
         }
@@ -130,9 +135,54 @@ class FlowEngine(
     }
 
     private fun isPinGateTriggered(screen: UssdScreen): Boolean {
-        val field = screen.inputField ?: return false
-        if (field.isPassword) return true
-        val hint = field.hint ?: return false
-        return hint.contains("pin", ignoreCase = true) || hint.contains("password", ignoreCase = true)
+        // Biased toward over-detection: false positive costs 1s of friction; false negative types into a PIN field.
+        val field = screen.inputField
+        if (field != null) {
+            if (field.isPassword) return true
+            val hint = field.hint
+            if (hint != null && (hint.contains("pin", ignoreCase = true) || hint.contains("password", ignoreCase = true))) {
+                return true
+            }
+        }
+        if (PIN_PHRASE_REGEX.containsMatchIn(screen.messageText)) return true
+        return screen.options.any { PIN_PHRASE_REGEX.containsMatchIn(it.label) }
+    }
+
+    private fun isUnreadPrompt(screen: UssdScreen): Boolean {
+        if (screen.inputField == null) return false
+        val hasRealOptions = screen.options.any { !isPagingControlOption(it.label) }
+        if (hasRealOptions) return false
+
+        val trimmed = screen.messageText.trimEnd()
+        if (PAGING_MARKER_REGEX.containsMatchIn(trimmed)) return true
+        if (trimmed.contains('\u2026') || trimmed.contains("...")) return true
+        if (DANGLING_LABEL_REGEX.containsMatchIn(trimmed)) return true
+        return screen.options.isNotEmpty() && screen.options.all { isPagingControlOption(it.label) }
+    }
+
+    private fun isPagingControlOption(label: String): Boolean {
+        val t = label.trim()
+        return PAGING_CONTROL_OPTION_REGEX.matches(t)
+    }
+
+    private companion object {
+        // Load-bearing on MTN Ghana's most common money flow: page 1 truncates at "Enter MM"
+        // before page 2 ("PIN or 2 to cancel."), so \benter\s+mm\b is the primary PIN signal on page 1.
+        val PIN_PHRASE_REGEX = Regex(
+            "\\b(?:pin(?:\\s+code)?|mm\\s+pin|password|passcode|secret(?:\\s+code)?|enter\\s+mm)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        val PAGING_MARKER_REGEX = Regex(
+            "(?:#\\s*for\\s+next|#\\.?\\s*more\\b)",
+            RegexOption.IGNORE_CASE,
+        )
+        val PAGING_CONTROL_OPTION_REGEX = Regex(
+            "^(?:#\\s*for\\s+next|#\\.?\\s*more|more|next)$",
+            RegexOption.IGNORE_CASE,
+        )
+        val DANGLING_LABEL_REGEX = Regex(
+            "(?:\\btransaction\\s+id|\\breference\\s+id|\\bref)\\s*$",
+            RegexOption.IGNORE_CASE,
+        )
     }
 }
