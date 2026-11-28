@@ -1,0 +1,871 @@
+{
+    "capturedAt": "2026-11-28T17:16:49.690Z",
+    "deviceModel": "samsung SM-A175F",
+    "androidVersion": "17",
+    "sourcePackage": "com.android.phone",
+    "windowClassName": "android.app.AlertDialog",
+    "nodeCount": 3,
+    "root": {
+        "className": "android.widget.FrameLayout",
+        "text": null,
+        "contentDescription": null,
+        "hintText": null,
+        "isPassword": false,
+        "isEditable": false,
+        "isClickable": false,
+        "children": [
+            {
+                "className": "android.widget.ProgressBar",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false
+            },
+            {
+                "className": "android.widget.TextView",
+                "text": "USSD code running…",
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false
+            }
+        ]
+    },
+    "frames": [
+        {
+            "elapsedMs": 9533,
+            "repeat": 3,
+            "lastElapsedMs": 9590,
+            "nodeCount": 3,
+            "root": {
+                "className": "android.widget.FrameLayout",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false,
+                "children": [
+                    {
+                        "className": "android.widget.ProgressBar",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false
+                    },
+                    {
+                        "className": "android.widget.TextView",
+                        "text": "USSD code running…",
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false
+                    }
+                ]
+            }
+        },
+        {
+            "elapsedMs": 12611,
+            "repeat": 4,
+            "lastElapsedMs": 12694,
+            "nodeCount": 4,
+            "root": {
+                "className": "android.widget.FrameLayout",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false,
+                "children": [
+                    {
+                        "className": "android.widget.TextView",
+                        "text": "Your a/c is GHC0.01Internet bundle:7958.43MB.Data Bonus: 0.00MB.BOR:0.00GHC,J4u:0.00GHC,Welcome to the new world.",
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false
+                    },
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.Button",
+                                "text": "OK",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "elapsedMs": 23079,
+            "repeat": 3,
+            "lastElapsedMs": 23119,
+            "nodeCount": 3,
+            "root": {
+                "className": "android.widget.FrameLayout",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false,
+                "children": [
+                    {
+                        "className": "android.widget.ProgressBar",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false
+                    },
+                    {
+                        "className": "android.widget.TextView",
+                        "text": "USSD code running…",
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false
+                    }
+                ]
+            }
+        },
+        {
+            "elapsedMs": 25034,
+            "repeat": 4,
+            "lastElapsedMs": 25126,
+            "nodeCount": 7,
+            "root": {
+                "className": "android.widget.FrameLayout",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false,
+                "children": [
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.TextView",
+                                "text": "Welcome to the Bundle Portal. Please select an option\n1.  Data Bundle  \n2.  Midnight Bundles \n3.  Kokrokoo Bundle  \n#. More",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": false
+                            }
+                        ]
+                    },
+                    {
+                        "className": "android.widget.EditText",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": true,
+                        "isClickable": true
+                    },
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Cancel",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            },
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Send",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "elapsedMs": 30578,
+            "repeat": 4,
+            "lastElapsedMs": 30698,
+            "nodeCount": 7,
+            "root": {
+                "className": "android.widget.FrameLayout",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false,
+                "children": [
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.TextView",
+                                "text": "Select your choice\n1.  Buy For Self\n2.  Buy For Others\n0. Back",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": false
+                            }
+                        ]
+                    },
+                    {
+                        "className": "android.widget.EditText",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": true,
+                        "isClickable": true
+                    },
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Cancel",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            },
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Send",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "elapsedMs": 32536,
+            "repeat": 4,
+            "lastElapsedMs": 32660,
+            "nodeCount": 7,
+            "root": {
+                "className": "android.widget.FrameLayout",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false,
+                "children": [
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.TextView",
+                                "text": "Select Data Bundle\n1.  Buy any amount-Flexi Bundles(GHC 0.03 - 399)\n2.  GHC 0.5 (20.73MB)\n3.  GHC 1 (41.46MB)\n4.  GHC 3 (406.89MB)\n#. More\n0. Back",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": false
+                            }
+                        ]
+                    },
+                    {
+                        "className": "android.widget.EditText",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": true,
+                        "isClickable": true
+                    },
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Cancel",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            },
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Send",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "elapsedMs": 34895,
+            "repeat": 4,
+            "lastElapsedMs": 35053,
+            "nodeCount": 7,
+            "root": {
+                "className": "android.widget.FrameLayout",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false,
+                "children": [
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.TextView",
+                                "text": "You're about to purchase GHC 0.5 Data Bundle of 20.73MB.\nChoose a payment mode:\n1.  Airtime\n2.  Mobile Money\n0. Back",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": false
+                            }
+                        ]
+                    },
+                    {
+                        "className": "android.widget.EditText",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": true,
+                        "isClickable": true
+                    },
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Cancel",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            },
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Send",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "elapsedMs": 37053,
+            "repeat": 4,
+            "lastElapsedMs": 37171,
+            "nodeCount": 7,
+            "root": {
+                "className": "android.widget.FrameLayout",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false,
+                "children": [
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.TextView",
+                                "text": "Uh oh. You don't have enough balance to complete your purchase. You'll be offered an advance if you're eligible\n\n1. Accept\n2. Cancel\n0. Back",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": false
+                            }
+                        ]
+                    },
+                    {
+                        "className": "android.widget.EditText",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": true,
+                        "isClickable": true
+                    },
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Cancel",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            },
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Send",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "elapsedMs": 42795,
+            "repeat": 3,
+            "lastElapsedMs": 42844,
+            "nodeCount": 3,
+            "root": {
+                "className": "android.widget.FrameLayout",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false,
+                "children": [
+                    {
+                        "className": "android.widget.ProgressBar",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false
+                    },
+                    {
+                        "className": "android.widget.TextView",
+                        "text": "USSD code running…",
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false
+                    }
+                ]
+            }
+        },
+        {
+            "elapsedMs": 44770,
+            "repeat": 4,
+            "lastElapsedMs": 44862,
+            "nodeCount": 7,
+            "root": {
+                "className": "android.widget.FrameLayout",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false,
+                "children": [
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.TextView",
+                                "text": "Unlock more deals, try our new MoMo App\n1) Transfer Money\n2) MoMoPay&Pay Bill\n3) Airtime&Bundles\n4) Allow Cash Out\n5) Financial \n# for next\n",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": false
+                            }
+                        ]
+                    },
+                    {
+                        "className": "android.widget.EditText",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": true,
+                        "isClickable": true
+                    },
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Cancel",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            },
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Send",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "elapsedMs": 48024,
+            "repeat": 4,
+            "lastElapsedMs": 48137,
+            "nodeCount": 7,
+            "root": {
+                "className": "android.widget.FrameLayout",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false,
+                "children": [
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.TextView",
+                                "text": "Allow Cash Out\n1) Yes\n2) No\n0) Back",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": false
+                            }
+                        ]
+                    },
+                    {
+                        "className": "android.widget.EditText",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": true,
+                        "isClickable": true
+                    },
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Cancel",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            },
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Send",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "elapsedMs": 50219,
+            "repeat": 4,
+            "lastElapsedMs": 50287,
+            "nodeCount": 4,
+            "root": {
+                "className": "android.widget.FrameLayout",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false,
+                "children": [
+                    {
+                        "className": "android.widget.TextView",
+                        "text": "Cash out is Allowed",
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false
+                    },
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.Button",
+                                "text": "OK",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
+            "elapsedMs": 57214,
+            "repeat": 3,
+            "lastElapsedMs": 57265,
+            "nodeCount": 3,
+            "root": {
+                "className": "android.widget.FrameLayout",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false,
+                "children": [
+                    {
+                        "className": "android.widget.ProgressBar",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false
+                    },
+                    {
+                        "className": "android.widget.TextView",
+                        "text": "USSD code running…",
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false
+                    }
+                ]
+            }
+        },
+        {
+            "elapsedMs": 59220,
+            "repeat": 4,
+            "lastElapsedMs": 59309,
+            "nodeCount": 7,
+            "root": {
+                "className": "android.widget.FrameLayout",
+                "text": null,
+                "contentDescription": null,
+                "hintText": null,
+                "isPassword": false,
+                "isEditable": false,
+                "isClickable": false,
+                "children": [
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.TextView",
+                                "text": "Unlock more deals, try our new MoMo App\n1) Transfer Money\n2) MoMoPay&Pay Bill\n3) Airtime&Bundles\n4) Allow Cash Out\n5) Financial \n# for next\n",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": false
+                            }
+                        ]
+                    },
+                    {
+                        "className": "android.widget.EditText",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": true,
+                        "isClickable": true
+                    },
+                    {
+                        "className": "android.widget.ScrollView",
+                        "text": null,
+                        "contentDescription": null,
+                        "hintText": null,
+                        "isPassword": false,
+                        "isEditable": false,
+                        "isClickable": false,
+                        "children": [
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Cancel",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            },
+                            {
+                                "className": "android.widget.Button",
+                                "text": "Send",
+                                "contentDescription": null,
+                                "hintText": null,
+                                "isPassword": false,
+                                "isEditable": false,
+                                "isClickable": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        }
+    ]
+}
