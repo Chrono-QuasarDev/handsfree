@@ -17,6 +17,16 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :core:model:test :core:engine:test :core:engine:jacocoTestCoverageVerification
+      - run: ./gradlew :core:engine:jacocoTestReport
+      - run: |
+          python3 - <<'EOF'
+          import xml.etree.ElementTree as ET
+          r = ET.parse("core/engine/build/reports/jacoco/test/jacocoTestReport.xml").getroot()
+          for c in r.findall("counter"):
+              if c.get("type") == "LINE":
+                  cov, mis = int(c.get("covered")), int(c.get("missed"))
+                  print(f"ENGINE LINE COVERAGE: {cov/(cov+mis)*100:.2f}%  ({cov}/{cov+mis})")
+          EOF
 
   android-build:
     needs: jvm-tests
