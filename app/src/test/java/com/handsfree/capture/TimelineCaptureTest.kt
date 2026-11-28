@@ -71,14 +71,33 @@ class TimelineCaptureTest {
     }
 
     @Test
+    fun `session stays armed across events and rejects events past expiry boundary`() {
+        val session = CaptureSession(armWindowMs = 60_000L)
+        session.arm(nowMs = 1_000L, capturedAt = "2026-11-28T15:00:00Z", deviceModel = "Pixel", androidVersion = "15")
+
+        val first = session.onEvent(spinnerNode(), "com.android.phone", "FrameLayout", 1_100L)
+        assertEquals(EventOutcome.RECORDED, first.outcome)
+        assertTrue(session.isArmed(1_500L))
+
+        val second = session.onEvent(menuNode("1. Data Balance"), "com.android.phone", "AlertDialog", 1_500L)
+        assertEquals(EventOutcome.RECORDED, second.outcome)
+        assertEquals(2, second.dump!!.effectiveFrames().size)
+
+        val expired = session.onEvent(menuNode("2. Late"), "com.android.phone", "AlertDialog", 61_001L)
+        assertEquals(EventOutcome.NOT_ARMED, expired.outcome)
+        assertNull(expired.dump)
+        assertFalse(session.isArmed(61_001L))
+    }
+
+    @Test
     fun `window with 5 distinct events collects all 5 frames`() {
         val session = CaptureSession()
         session.arm(nowMs = 10_000L, capturedAt = "2026-11-28T15:00:00Z", deviceModel = "Pixel", androidVersion = "15")
-        var dump: CaptureDump? = null
+        var result: EventResult? = null
         repeat(5) { idx ->
-            dump = session.onEvent(menuNode("Screen $idx"), "com.android.phone", "AlertDialog", 10_000L + idx * 200L)
+            result = session.onEvent(menuNode("Screen $idx"), "com.android.phone", "AlertDialog", 10_000L + idx * 200L)
         }
-        assertEquals(5, dump!!.effectiveFrames().size)
+        assertEquals(5, result!!.dump!!.effectiveFrames().size)
         assertTrue(session.isArmed(11_000L))
     }
 
@@ -105,11 +124,12 @@ class TimelineCaptureTest {
     fun `consecutive identical frames are coalesced with accurate repeat count`() {
         val session = CaptureSession()
         session.arm(nowMs = 0L, capturedAt = "2026-11-28T15:00:00Z", deviceModel = "Pixel", androidVersion = "15")
-        session.onEvent(spinnerNode(), "com.android.phone", "FrameLayout", 100L)
-        session.onEvent(spinnerNode(), "com.android.phone", "FrameLayout", 250L)
-        val dump = session.onEvent(spinnerNode(), "com.android.phone", "FrameLayout", 400L)!!
+        assertEquals(EventOutcome.RECORDED, session.onEvent(spinnerNode(), "com.android.phone", "FrameLayout", 100L).outcome)
+        assertEquals(EventOutcome.COALESCED, session.onEvent(spinnerNode(), "com.android.phone", "FrameLayout", 250L).outcome)
+        val result = session.onEvent(spinnerNode(), "com.android.phone", "FrameLayout", 400L)
+        assertEquals(EventOutcome.COALESCED, result.outcome)
 
-        val frames = dump.effectiveFrames()
+        val frames = result.dump!!.effectiveFrames()
         assertEquals(1, frames.size)
         assertEquals(3, frames[0].repeat)
         assertEquals(100L, frames[0].elapsedMs)
@@ -117,27 +137,52 @@ class TimelineCaptureTest {
     }
 
     @Test
-    fun `frame cap and byte cap both set truncated and produce valid json`() {
+    fun `frame cap and byte cap report REJECTED_FULL, set truncated, and stop rewriting`() {
         val frameCapSession = CaptureSession(maxFrames = 200)
         frameCapSession.arm(0L, "2026-11-28T15:00:00Z", "Pixel", "15")
-        var frameCapDump: CaptureDump? = null
+        var lastResult: EventResult? = null
         repeat(205) { i ->
-            frameCapDump = frameCapSession.onEvent(menuNode("Menu $i"), "com.android.phone", "Dialog", i * 10L)
+            lastResult = frameCapSession.onEvent(menuNode("Menu $i"), "com.android.phone", "Dialog", i * 10L)
         }
-        assertEquals(200, frameCapDump!!.effectiveFrames().size)
-        assertTrue(frameCapDump!!.truncated)
-        assertNotNull(SnapshotJson.decode(SnapshotJson.encode(frameCapDump!!)))
+        assertEquals(EventOutcome.REJECTED_FULL, lastResult!!.outcome)
+        assertEquals(200, lastResult!!.dump!!.effectiveFrames().size)
+        assertTrue(lastResult!!.dump!!.truncated)
+        assertNotNull(SnapshotJson.decode(SnapshotJson.encode(lastResult!!.dump!!)))
 
         val byteCapSession = CaptureSession(maxFrames = 200, maxBytes = 1024)
         byteCapSession.arm(0L, "2026-11-28T15:00:00Z", "Pixel", "15")
-        var byteCapDump: CaptureDump? = null
+        var byteResult: EventResult? = null
         repeat(20) { i ->
-            byteCapDump = byteCapSession.onEvent(menuNode("Option $i " + "x".repeat(120)), "com.android.phone", "Dialog", i * 10L)
+            byteResult = byteCapSession.onEvent(menuNode("Option $i " + "x".repeat(120)), "com.android.phone", "Dialog", i * 10L)
         }
-        assertTrue(byteCapDump!!.truncated)
-        val encoded = SnapshotJson.encode(byteCapDump!!, maxBytes = 1024)
+        assertEquals(EventOutcome.REJECTED_FULL, byteResult!!.outcome)
+        assertTrue(byteResult!!.dump!!.truncated)
+        val encoded = SnapshotJson.encode(byteResult!!.dump!!, maxBytes = 1024)
         assertTrue(encoded.toByteArray(Charsets.UTF_8).size <= 1024)
         assertNotNull(SnapshotJson.decode(encoded))
+    }
+
+    @Test
+    fun `full capture freezes file writes and surfaces capture full status`() {
+        val dir = Files.createTempDirectory("s1_1_full").toFile()
+        try {
+            CaptureState.arm(nowMs = 1_000L, deviceModel = "Pixel", androidVersion = "15")
+            repeat(200) { i ->
+                CaptureState.recordFrame(menuNode("Menu $i"), "com.android.phone", "Dialog", dir, nowMs = 1_000L + i)
+            }
+            CaptureState.recordFrame(menuNode("Overflow 1"), "com.android.phone", "Dialog", dir, nowMs = 1_300L)
+            val savedFile = CaptureState.state.value.lastCaptureFile!!
+            val frozenContent = savedFile.readText()
+            assertTrue(CaptureState.state.value.statusText.contains("Capture full"))
+
+            CaptureState.recordFrame(menuNode("Overflow 2"), "com.android.phone", "Dialog", dir, nowMs = 1_400L)
+            assertEquals(frozenContent, savedFile.readText())
+
+            CaptureState.disarm()
+            assertTrue(CaptureState.state.value.statusText.contains("capture full"))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test
@@ -151,9 +196,9 @@ class TimelineCaptureTest {
             "Dialog",
             200L,
         )
-        val dump = session.onEvent(menuNode("Done"), "com.android.phone", "Dialog", 300L)!!
+        val result = session.onEvent(menuNode("Done"), "com.android.phone", "Dialog", 300L)
 
-        val frames = dump.effectiveFrames()
+        val frames = result.dump!!.effectiveFrames()
         assertEquals(3, frames.size)
         assertNull(frames[1].root.children[0].text)
         assertEquals("Enter PIN", frames[1].root.children[0].hintText)

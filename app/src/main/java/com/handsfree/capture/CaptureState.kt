@@ -27,6 +27,7 @@ object CaptureState {
 
     private var appContext: Context? = null
     private var activeFile: File? = null
+    private var writeFrozen: Boolean = false
 
     fun init(context: Context) {
         if (appContext != null) return
@@ -51,6 +52,7 @@ object CaptureState {
         val capturedAt = DateTimeFormatter.ISO_INSTANT.format(Instant.ofEpochMilli(nowMs))
         session.arm(nowMs, capturedAt, deviceModel, androidVersion)
         activeFile = null
+        writeFrozen = false
         persistLastArmedAt(nowMs)
         _state.value = _state.value.copy(
             isArmed = true,
@@ -63,18 +65,7 @@ object CaptureState {
     fun disarm() {
         session.disarm()
         persistLastArmedAt(0L)
-        val count = session.currentDump()?.effectiveFrames()?.size ?: 0
-        val file = activeFile ?: _state.value.lastCaptureFile
-        _state.value = CaptureUiState(
-            isArmed = false,
-            statusText = if (count > 0 && file != null) {
-                "Disarmed — saved $count frame(s) to ${file.name}"
-            } else {
-                "Disarmed"
-            },
-            lastCaptureFile = file,
-            frameCount = count,
-        )
+        _state.value = finishedState(prefix = "Disarmed")
     }
 
     @Synchronized
@@ -82,18 +73,7 @@ object CaptureState {
         val armed = session.isArmed(nowMs)
         if (!armed && _state.value.isArmed) {
             persistLastArmedAt(0L)
-            val count = session.currentDump()?.effectiveFrames()?.size ?: 0
-            val file = activeFile ?: _state.value.lastCaptureFile
-            _state.value = CaptureUiState(
-                isArmed = false,
-                statusText = if (count > 0 && file != null) {
-                    "Window expired — saved $count frame(s) to ${file.name}"
-                } else {
-                    "Capture window expired (0 frames)"
-                },
-                lastCaptureFile = file,
-                frameCount = count,
-            )
+            _state.value = finishedState(prefix = "Window expired")
         }
         return armed
     }
@@ -106,23 +86,33 @@ object CaptureState {
         outputDir: File,
         nowMs: Long = System.currentTimeMillis(),
     ): CaptureDump? {
-        val dump = session.onEvent(raw, sourcePackage, windowClassName, nowMs)
-        if (dump == null) {
+        val result = session.onEvent(raw, sourcePackage, windowClassName, nowMs)
+        val dump = result.dump
+        if (result.outcome == EventOutcome.NOT_ARMED || dump == null) {
             isArmed(nowMs)
             return null
         }
 
-        val dir = File(outputDir, "captures").apply { mkdirs() }
-        val target = activeFile ?: File(dir, "capture_$nowMs.json").also { activeFile = it }
-        val encoded = SnapshotJson.encode(dump)
-        val tmp = File(dir, "${target.name}.tmp")
-        tmp.writeText(encoded, Charsets.UTF_8)
-        if (!tmp.renameTo(target)) {
-            target.writeText(encoded, Charsets.UTF_8)
-            tmp.delete()
+        val frameCount = dump.effectiveFrames().size
+        if (result.outcome == EventOutcome.REJECTED_FULL) {
+            val target = activeFile
+            if (!writeFrozen && target != null) {
+                writeDumpAtomically(target, dump)
+                writeFrozen = true
+            }
+            _state.value = CaptureUiState(
+                isArmed = true,
+                statusText = "Capture full ($frameCount frames) — dismiss and share now",
+                lastCaptureFile = target,
+                frameCount = frameCount,
+            )
+            return dump
         }
 
-        val frameCount = dump.effectiveFrames().size
+        val dir = File(outputDir, "captures").apply { mkdirs() }
+        val target = activeFile ?: File(dir, "capture_$nowMs.json").also { activeFile = it }
+        writeDumpAtomically(target, dump)
+
         val suffix = if (dump.truncated) " (truncated)" else ""
         _state.value = CaptureUiState(
             isArmed = true,
@@ -131,6 +121,33 @@ object CaptureState {
             frameCount = frameCount,
         )
         return dump
+    }
+
+    private fun finishedState(prefix: String): CaptureUiState {
+        val count = session.currentDump()?.effectiveFrames()?.size ?: 0
+        val file = activeFile ?: _state.value.lastCaptureFile
+        val status = when {
+            writeFrozen && file != null -> "$prefix (capture full: $count frame(s)) — share ${file.name}"
+            count > 0 && file != null -> "$prefix — saved $count frame(s) to ${file.name}"
+            else -> prefix
+        }
+        return CaptureUiState(
+            isArmed = false,
+            statusText = status,
+            lastCaptureFile = file,
+            frameCount = count,
+        )
+    }
+
+    private fun writeDumpAtomically(target: File, dump: CaptureDump) {
+        val dir = target.parentFile ?: return
+        val encoded = SnapshotJson.encode(dump)
+        val tmp = File(dir, "${target.name}.tmp")
+        tmp.writeText(encoded, Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            target.writeText(encoded, Charsets.UTF_8)
+            tmp.delete()
+        }
     }
 
     private fun persistLastArmedAt(timestampMs: Long) {
