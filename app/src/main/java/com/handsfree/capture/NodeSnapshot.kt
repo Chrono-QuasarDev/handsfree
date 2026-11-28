@@ -3,6 +3,15 @@ package com.handsfree.capture
 import kotlinx.serialization.Serializable
 
 @Serializable
+data class CaptureFrame(
+    val elapsedMs: Long,
+    val repeat: Int = 1,
+    val lastElapsedMs: Long? = null,
+    val nodeCount: Int,
+    val root: NodeSnapshot,
+)
+
+@Serializable
 data class CaptureDump(
     val capturedAt: String,
     val deviceModel: String,
@@ -10,9 +19,14 @@ data class CaptureDump(
     val sourcePackage: String,
     val windowClassName: String,
     val nodeCount: Int,
+    val armWindowMs: Long = 60_000L,
     val truncated: Boolean = false,
     val root: NodeSnapshot,
-)
+    val frames: List<CaptureFrame>? = null,
+) {
+    fun effectiveFrames(): List<CaptureFrame> =
+        frames ?: listOf(CaptureFrame(elapsedMs = 0L, nodeCount = nodeCount, root = root))
+}
 
 @Serializable
 data class NodeSnapshot(

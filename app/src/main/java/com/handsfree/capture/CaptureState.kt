@@ -1,46 +1,142 @@
 package com.handsfree.capture
 
+import android.content.Context
+import android.os.Build
 import java.io.File
+import java.time.Instant
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class CaptureUiState(
-    val armedUntilMs: Long = 0L,
+    val isArmed: Boolean = false,
     val statusText: String = "Idle",
     val lastCaptureFile: File? = null,
+    val frameCount: Int = 0,
 )
 
 object CaptureState {
 
-    private const val ARM_WINDOW_MS = 60_000L
+    private const val PREFS_NAME = "handsfree_capture_prefs"
+    private const val KEY_LAST_ARMED_AT = "last_armed_at"
 
+    private val session = CaptureSession()
     private val _state = MutableStateFlow(CaptureUiState())
     val state: StateFlow<CaptureUiState> = _state.asStateFlow()
 
-    fun arm(nowMs: Long = System.currentTimeMillis()) {
-        _state.value = _state.value.copy(
-            armedUntilMs = nowMs + ARM_WINDOW_MS,
-            statusText = "Armed for 60s — dial USSD now",
-        )
-    }
+    private var appContext: Context? = null
+    private var activeFile: File? = null
 
-    fun isArmed(nowMs: Long = System.currentTimeMillis()): Boolean {
-        val until = _state.value.armedUntilMs
-        if (until == 0L) return false
-        if (nowMs > until) {
-            _state.value = _state.value.copy(armedUntilMs = 0L, statusText = "Capture window expired")
-            return false
+    fun init(context: Context) {
+        if (appContext != null) return
+        val ctx = context.applicationContext
+        appContext = ctx
+        val lastArmedAt = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getLong(KEY_LAST_ARMED_AT, 0L)
+        if (lastArmedAt > 0L && !session.isArmed(System.currentTimeMillis())) {
+            _state.value = _state.value.copy(
+                statusText = "Previous armed window was interrupted (started at $lastArmedAt)",
+            )
+            persistLastArmedAt(0L)
         }
-        return true
     }
 
-    fun markCaptured(file: File, nodeCount: Int, truncated: Boolean) {
-        val suffix = if (truncated) " (truncated)" else ""
-        _state.value = CaptureUiState(
-            armedUntilMs = 0L,
-            statusText = "Captured $nodeCount nodes$suffix → ${file.name}",
-            lastCaptureFile = file,
+    @Synchronized
+    fun arm(
+        nowMs: Long = System.currentTimeMillis(),
+        deviceModel: String = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+        androidVersion: String = Build.VERSION.RELEASE.orEmpty(),
+    ) {
+        val capturedAt = DateTimeFormatter.ISO_INSTANT.format(Instant.ofEpochMilli(nowMs))
+        session.arm(nowMs, capturedAt, deviceModel, androidVersion)
+        activeFile = null
+        persistLastArmedAt(nowMs)
+        _state.value = _state.value.copy(
+            isArmed = true,
+            statusText = "Armed for 60s — dial USSD now",
+            frameCount = 0,
         )
+    }
+
+    @Synchronized
+    fun disarm() {
+        session.disarm()
+        persistLastArmedAt(0L)
+        val count = session.currentDump()?.effectiveFrames()?.size ?: 0
+        val file = activeFile ?: _state.value.lastCaptureFile
+        _state.value = CaptureUiState(
+            isArmed = false,
+            statusText = if (count > 0 && file != null) {
+                "Disarmed — saved $count frame(s) to ${file.name}"
+            } else {
+                "Disarmed"
+            },
+            lastCaptureFile = file,
+            frameCount = count,
+        )
+    }
+
+    @Synchronized
+    fun isArmed(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val armed = session.isArmed(nowMs)
+        if (!armed && _state.value.isArmed) {
+            persistLastArmedAt(0L)
+            val count = session.currentDump()?.effectiveFrames()?.size ?: 0
+            val file = activeFile ?: _state.value.lastCaptureFile
+            _state.value = CaptureUiState(
+                isArmed = false,
+                statusText = if (count > 0 && file != null) {
+                    "Window expired — saved $count frame(s) to ${file.name}"
+                } else {
+                    "Capture window expired (0 frames)"
+                },
+                lastCaptureFile = file,
+                frameCount = count,
+            )
+        }
+        return armed
+    }
+
+    @Synchronized
+    fun recordFrame(
+        raw: RawNode,
+        sourcePackage: String,
+        windowClassName: String,
+        outputDir: File,
+        nowMs: Long = System.currentTimeMillis(),
+    ): CaptureDump? {
+        val dump = session.onEvent(raw, sourcePackage, windowClassName, nowMs)
+        if (dump == null) {
+            isArmed(nowMs)
+            return null
+        }
+
+        val dir = File(outputDir, "captures").apply { mkdirs() }
+        val target = activeFile ?: File(dir, "capture_$nowMs.json").also { activeFile = it }
+        val encoded = SnapshotJson.encode(dump)
+        val tmp = File(dir, "${target.name}.tmp")
+        tmp.writeText(encoded, Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            target.writeText(encoded, Charsets.UTF_8)
+            tmp.delete()
+        }
+
+        val frameCount = dump.effectiveFrames().size
+        val suffix = if (dump.truncated) " (truncated)" else ""
+        _state.value = CaptureUiState(
+            isArmed = true,
+            statusText = "Capturing… $frameCount frame(s)$suffix",
+            lastCaptureFile = target,
+            frameCount = frameCount,
+        )
+        return dump
+    }
+
+    private fun persistLastArmedAt(timestampMs: Long) {
+        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putLong(KEY_LAST_ARMED_AT, timestampMs)
+            ?.apply()
     }
 }
