@@ -150,4 +150,68 @@ class ActionPlannerTest {
         assertTrue(formatted.contains("flow=momo_send"))
         assertTrue(formatted.contains("entry=*170#"))
     }
+
+    @Test
+    fun `FlowRunner never acts twice on repeated identical screen hashes`() {
+        val engine = FlowEngine(
+            FlowDefinition(
+                listOf(
+                    Step(expectOption = "Data Bundle"),
+                    Step(expectOption = "Midnight Bundles"),
+                )
+            )
+        )
+        val runner = FlowRunner("mtn_data", "*138#", engine)
+        val screen = menuScreen("1" to "Data Bundle", "2" to "Midnight Bundles")
+
+        assertEquals(ExecutorStep.NoOp, runner.onScreen(screen, nowMs = 1_000L))
+        assertEquals(ExecutorStep.TypeKey("1"), runner.onScreen(screen, nowMs = 1_200L))
+        // Repeated events with the same structure hash (e.g., self-triggered keystroke) must be ignored.
+        assertEquals(ExecutorStep.NoOp, runner.onScreen(screen, nowMs = 1_300L))
+        assertEquals(ExecutorStep.NoOp, runner.onScreen(screen, nowMs = 1_400L))
+    }
+
+    @Test
+    fun `StepExecutor verifies typed text before clicking Send and aborts on mismatch or password`() {
+        var storedText: String? = null
+        var sendClicked = false
+        val goodDriver = object : NodeDriver {
+            override fun isPasswordField() = false
+            override fun setText(value: String): Boolean {
+                storedText = value
+                return true
+            }
+            override fun readText(): String? = storedText
+            override fun clickSend(): Boolean {
+                sendClicked = true
+                return true
+            }
+        }
+
+        val ok = StepExecutor.execute(ExecutorStep.TypeKey("1"), goodDriver)
+        assertEquals(ExecutorStep.PressSend, ok)
+        assertEquals("1", storedText)
+        assertTrue(sendClicked)
+
+        var mismatchSendClicked = false
+        val staleDriver = object : NodeDriver {
+            override fun isPasswordField() = false
+            override fun setText(value: String) = true
+            override fun readText() = ""
+            override fun clickSend(): Boolean {
+                mismatchSendClicked = true
+                return true
+            }
+        }
+        assertTrue(StepExecutor.execute(ExecutorStep.TypeKey("1"), staleDriver) is ExecutorStep.Halt)
+        assertFalse(mismatchSendClicked)
+
+        val pinDriver = object : NodeDriver {
+            override fun isPasswordField() = true
+            override fun setText(value: String) = true
+            override fun readText() = "1234"
+            override fun clickSend() = true
+        }
+        assertEquals(ExecutorStep.Halt("PinGate"), StepExecutor.execute(ExecutorStep.TypeText("1234"), pinDriver))
+    }
 }

@@ -15,10 +15,17 @@ class FlowRunner(
 ) {
     private var terminalHalt: ExecutorStep.Halt? = null
     private var completed: Boolean = false
+    private var actedOnHash: String? = null
 
     fun onScreen(screen: ClassifiedScreen, nowMs: Long): ExecutorStep {
         terminalHalt?.let { return it }
         if (completed) return ExecutorStep.NoOp
+
+        val hash = StabilityTracker.structureHash(screen)
+        if (actedOnHash != null && hash == actedOnHash) {
+            // Ignore repeated events (including self-triggered content changes) on the screen we just acted on.
+            return ExecutorStep.NoOp
+        }
 
         val stable = stabilityTracker.observe(screen, nowMs)
         if (stabilityTracker.isBudgetExhausted(nowMs)) {
@@ -36,20 +43,26 @@ class FlowRunner(
         val step = ActionPlanner.plan(engineResult, screen)
 
         when (step) {
-            is ExecutorStep.TypeKey -> sessionLog.record(
-                timestampMs = nowMs,
-                flowId = flowId,
-                entryCode = entryCode,
-                screenClass = screen.screenClass,
-                matchedLabel = (engineResult as? EngineResult.Action.TapOption)?.label,
-                typedKey = step.key,
-            )
-            is ExecutorStep.TypeText -> sessionLog.record(
-                timestampMs = nowMs,
-                flowId = flowId,
-                entryCode = entryCode,
-                screenClass = screen.screenClass,
-            )
+            is ExecutorStep.TypeKey -> {
+                actedOnHash = hash
+                sessionLog.record(
+                    timestampMs = nowMs,
+                    flowId = flowId,
+                    entryCode = entryCode,
+                    screenClass = screen.screenClass,
+                    matchedLabel = (engineResult as? EngineResult.Action.TapOption)?.label,
+                    typedKey = step.key,
+                )
+            }
+            is ExecutorStep.TypeText -> {
+                actedOnHash = hash
+                sessionLog.record(
+                    timestampMs = nowMs,
+                    flowId = flowId,
+                    entryCode = entryCode,
+                    screenClass = screen.screenClass,
+                )
+            }
             is ExecutorStep.Halt -> {
                 terminalHalt = step
                 sessionLog.record(nowMs, flowId, entryCode, screen.screenClass, haltReason = step.reason)

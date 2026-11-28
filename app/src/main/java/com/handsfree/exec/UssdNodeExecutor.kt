@@ -4,31 +4,39 @@ import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 
 /**
- * Executes [ExecutorStep]s against a live USSD dialog node tree.
- *
- * Real USSD dialogs have no clickable option nodes; option selection is always performed by
- * setting text into the single editable reply field and clicking the "Send" button.
+ * Live Android [NodeDriver] backed by [rootProvider].
+ * Re-acquires the active window root between SET_TEXT, read-back verification, and clicking Send
+ * so re-rendered USSD dialogs never fail on stale node handles.
  */
-object UssdNodeExecutor {
+class AndroidNodeDriver(
+    private val rootProvider: () -> AccessibilityNodeInfo?,
+) : NodeDriver {
 
-    fun execute(root: AccessibilityNodeInfo, step: ExecutorStep): Boolean = when (step) {
-        is ExecutorStep.TypeKey -> typeAndSend(root, step.key)
-        is ExecutorStep.TypeText -> typeAndSend(root, step.value)
-        is ExecutorStep.PressSend -> clickButton(root, "Send")
-        is ExecutorStep.Halt,
-        is ExecutorStep.NoOp -> false
+    override fun isPasswordField(): Boolean {
+        val root = rootProvider() ?: return true
+        val input = findEditable(root) ?: return false
+        return input.isPassword
     }
 
-    fun cancelOnUserStop(root: AccessibilityNodeInfo): Boolean = clickButton(root, "Cancel")
-
-    private fun typeAndSend(root: AccessibilityNodeInfo, text: String): Boolean {
+    override fun setText(value: String): Boolean {
+        val root = rootProvider() ?: return false
         val input = findEditable(root) ?: return false
         if (input.isPassword) return false
         val args = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
         }
-        val typed = input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-        if (!typed) return false
+        return input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    override fun readText(): String? {
+        val root = rootProvider() ?: return null
+        val input = findEditable(root) ?: return null
+        if (input.isPassword) return null
+        return input.text?.toString()
+    }
+
+    override fun clickSend(): Boolean {
+        val root = rootProvider() ?: return false
         return clickButton(root, "Send")
     }
 
@@ -56,4 +64,10 @@ object UssdNodeExecutor {
         }
         return false
     }
+}
+
+object UssdNodeExecutor {
+
+    fun execute(rootProvider: () -> AccessibilityNodeInfo?, step: ExecutorStep): ExecutorStep =
+        StepExecutor.execute(step, AndroidNodeDriver(rootProvider))
 }
