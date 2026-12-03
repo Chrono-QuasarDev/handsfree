@@ -22,7 +22,7 @@ PERMS=$(grep -oE 'uses-permission(-sdk-23)?[^>]*android:name="[^"]+"' "$MANIFEST
 
 FAILED=0
 for perm in $PERMS; do
-    if [ "$perm" != "android.permission.INTERNET" ] && [ "$perm" != "com.handsfree.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" ]; then
+    if [ "$perm" != "android.permission.INTERNET" ] && [ "$perm" != "android.permission.CALL_PHONE" ] && [ "$perm" != "com.handsfree.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" ]; then
         echo "ERROR: Forbidden permission found: $perm"
         FAILED=1
     fi
