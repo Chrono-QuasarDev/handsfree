@@ -12,7 +12,7 @@ class UssdExecutorService : AccessibilityService() {
     private var lastActionAtMs: Long = 0L
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val runner = activeRunner ?: return
+        if (activeRunner == null) return
         val pkg = event?.packageName?.toString().orEmpty()
         if (pkg !in ALLOWED_PACKAGES) return
 
@@ -26,7 +26,7 @@ class UssdExecutorService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         val parseNode = toParseNode(root)
         val screen = ScreenParser.parse(parseNode, sourcePackage = pkg)
-        val step = runner.onScreen(screen, now)
+        val step = FlowCoordinator.onScreen(screen, now)
 
         when (step) {
             is ExecutorStep.TypeKey,
@@ -36,6 +36,7 @@ class UssdExecutorService : AccessibilityService() {
                 val result = UssdNodeExecutor.execute({ rootInActiveWindow }, step)
                 if (result is ExecutorStep.Halt) {
                     Log.w(TAG, "Node execution halted: ${result.reason}")
+                    FlowCoordinator.onNodeHalt(screen, result.reason, now)
                 }
             }
             is ExecutorStep.Halt -> Log.w(TAG, "Executor halted: ${step.reason}")
@@ -43,7 +44,9 @@ class UssdExecutorService : AccessibilityService() {
         }
     }
 
-    override fun onInterrupt() = Unit
+    override fun onInterrupt() {
+        FlowCoordinator.stop("Accessibility service interrupted")
+    }
 
     private fun toParseNode(node: AccessibilityNodeInfo): ParseNode {
         val children = buildList {
@@ -69,7 +72,6 @@ class UssdExecutorService : AccessibilityService() {
         private const val SELF_EVENT_DEBOUNCE_MS = 250L
         private val ALLOWED_PACKAGES = setOf("com.android.phone", "com.android.telephony")
 
-        // S3 ships with no real goal enabled; S4 wires the first flow.
         @Volatile
         var activeRunner: FlowRunner? = null
     }

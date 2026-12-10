@@ -1,0 +1,15 @@
+{
+  "id": "mtn-gh-data-balance",
+  "network": "MTN Ghana",
+  "name": "Check data balance",
+  "entry": "*138#",
+  "verified": {
+    "by": "supervisor",
+    "date": "2026-11-28",
+    "device": "samsung SM-A175F / Android 17"
+  },
+  "steps": [
+    { "expectOption": "More" },
+    { "expectOption": "Check Bundle Balance" }
+  ]
+}

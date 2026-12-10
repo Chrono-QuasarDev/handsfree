@@ -10,10 +10,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -31,6 +36,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.handsfree.capture.CaptureState
+import com.handsfree.core.engine.FlowParseResult
+import com.handsfree.exec.FlowCoordinator
+import com.handsfree.exec.FlowLoader
+import com.handsfree.exec.UssdDialer
 import java.io.File
 import kotlinx.coroutines.delay
 
@@ -39,7 +48,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         CaptureState.init(applicationContext)
         setContent {
-            val uiState by CaptureState.state.collectAsState()
+            val captureState by CaptureState.state.collectAsState()
+            val runnerState by FlowCoordinator.state.collectAsState()
             var hasCallPermission by remember {
                 mutableStateOf(
                     ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) ==
@@ -47,14 +57,34 @@ class MainActivity : ComponentActivity() {
                 )
             }
             var showCallRationale by remember { mutableStateOf(false) }
+            var startAfterGrant by remember { mutableStateOf(false) }
+
+            fun launchDataBalanceFlow() {
+                when (val result = FlowLoader.loadFromAssets(this@MainActivity)) {
+                    is FlowParseResult.Failure -> {
+                        val reason = result.errors.joinToString("; ") { "${it.path}: ${it.reason}" }
+                        FlowCoordinator.stop("Flow load error: $reason")
+                    }
+                    is FlowParseResult.Success -> {
+                        FlowCoordinator.start(result.flow) { entry ->
+                            UssdDialer().dial(this@MainActivity, entry)
+                        }
+                    }
+                }
+            }
+
             val callPermissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission()
             ) { granted ->
                 hasCallPermission = granted
+                if (granted && startAfterGrant) {
+                    startAfterGrant = false
+                    launchDataBalanceFlow()
+                }
             }
 
-            LaunchedEffect(uiState.isArmed) {
-                while (uiState.isArmed) {
+            LaunchedEffect(captureState.isArmed) {
+                while (captureState.isArmed) {
                     delay(1_000L)
                     CaptureState.isArmed()
                 }
@@ -64,25 +94,58 @@ class MainActivity : ComponentActivity() {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                            .padding(24.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(text = "Project Handsfree", style = MaterialTheme.typography.headlineSmall)
-                        Text(text = uiState.statusText)
-                        Button(
-                            onClick = {
-                                if (uiState.isArmed) CaptureState.disarm() else CaptureState.arm()
-                            },
-                        ) {
-                            Text(text = if (uiState.isArmed) "Disarm capture" else "Arm capture")
-                        }
-                        if (!hasCallPermission) {
-                            OutlinedButton(onClick = { showCallRationale = true }) {
-                                Text(text = "Enable phone permission")
+                        Text(text = runnerState.statusText)
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(
+                                enabled = !runnerState.isRunning,
+                                onClick = {
+                                    if (hasCallPermission) {
+                                        launchDataBalanceFlow()
+                                    } else {
+                                        startAfterGrant = true
+                                        showCallRationale = true
+                                    }
+                                },
+                            ) {
+                                Text(text = "Check data balance (*138#)")
+                            }
+
+                            if (runnerState.isRunning) {
+                                OutlinedButton(onClick = { FlowCoordinator.stop() }) {
+                                    Text(text = "Stop")
+                                }
                             }
                         }
-                        uiState.lastCaptureFile?.let { file ->
+
+                        if (runnerState.logLines.isNotEmpty()) {
+                            Text(
+                                text = runnerState.logLines.joinToString("\n"),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedButton(onClick = { shareSessionLog(runnerState.logLines) }) {
+                                Text(text = "Share session log")
+                            }
+                        }
+
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                        Text(text = captureState.statusText, style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(
+                            onClick = {
+                                if (captureState.isArmed) CaptureState.disarm() else CaptureState.arm()
+                            },
+                        ) {
+                            Text(text = if (captureState.isArmed) "Disarm capture" else "Arm capture")
+                        }
+                        captureState.lastCaptureFile?.let { file ->
                             OutlinedButton(onClick = { shareCapture(file) }) {
                                 Text(text = "Share last capture")
                             }
@@ -92,7 +155,10 @@ class MainActivity : ComponentActivity() {
 
                 if (showCallRationale) {
                     AlertDialog(
-                        onDismissRequest = { showCallRationale = false },
+                        onDismissRequest = {
+                            showCallRationale = false
+                            startAfterGrant = false
+                        },
                         title = { Text("Phone Call Permission") },
                         text = {
                             Text("Handsfree needs Phone permission to dial USSD codes (such as *138#) on your behalf.")
@@ -108,7 +174,12 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         dismissButton = {
-                            TextButton(onClick = { showCallRationale = false }) {
+                            TextButton(
+                                onClick = {
+                                    showCallRationale = false
+                                    startAfterGrant = false
+                                }
+                            ) {
                                 Text("Cancel")
                             }
                         },
@@ -116,6 +187,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun shareSessionLog(lines: List<String>) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, lines.joinToString("\n"))
+        }
+        startActivity(Intent.createChooser(intent, "Share session log"))
     }
 
     private fun shareCapture(file: File) {
