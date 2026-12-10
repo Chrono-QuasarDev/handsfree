@@ -1,20 +1,40 @@
 package com.handsfree.exec
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Intent
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
-import com.handsfree.core.parse.ParseNode
+import com.handsfree.core.parse.ClassifiedScreen
 import com.handsfree.core.parse.ScreenParser
 
 class UssdExecutorService : AccessibilityService() {
 
     private var lastActionAtMs: Long = 0L
+    private val serviceDismissHandler: (ClassifiedScreen) -> Boolean = { screen ->
+        UssdNodeExecutor.cancelOnUserStop(screen) { rootInActiveWindow }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        FlowCoordinator.registerDismissHandler(serviceDismissHandler)
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        FlowCoordinator.registerDismissHandler(null)
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        FlowCoordinator.registerDismissHandler(null)
+        super.onDestroy()
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val runner = activeRunner ?: return
+        if (activeRunner == null) return
         val pkg = event?.packageName?.toString().orEmpty()
         if (pkg !in ALLOWED_PACKAGES) return
+
+        FlowCoordinator.registerDismissHandler(serviceDismissHandler)
 
         val now = System.currentTimeMillis()
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
@@ -24,9 +44,9 @@ class UssdExecutorService : AccessibilityService() {
         }
 
         val root = rootInActiveWindow ?: return
-        val parseNode = toParseNode(root)
+        val parseNode = UssdNodeExecutor.toParseNode(root)
         val screen = ScreenParser.parse(parseNode, sourcePackage = pkg)
-        val step = runner.onScreen(screen, now)
+        val step = FlowCoordinator.onScreen(screen, now)
 
         when (step) {
             is ExecutorStep.TypeKey,
@@ -36,6 +56,7 @@ class UssdExecutorService : AccessibilityService() {
                 val result = UssdNodeExecutor.execute({ rootInActiveWindow }, step)
                 if (result is ExecutorStep.Halt) {
                     Log.w(TAG, "Node execution halted: ${result.reason}")
+                    FlowCoordinator.onNodeHalt(screen, result.reason, now)
                 }
             }
             is ExecutorStep.Halt -> Log.w(TAG, "Executor halted: ${step.reason}")
@@ -43,25 +64,8 @@ class UssdExecutorService : AccessibilityService() {
         }
     }
 
-    override fun onInterrupt() = Unit
-
-    private fun toParseNode(node: AccessibilityNodeInfo): ParseNode {
-        val children = buildList {
-            for (i in 0 until node.childCount) {
-                val child = node.getChild(i) ?: continue
-                add(toParseNode(child))
-            }
-        }
-        return ParseNode(
-            className = node.className?.toString(),
-            text = if (node.isPassword) null else node.text?.toString(),
-            contentDescription = node.contentDescription?.toString(),
-            hintText = node.hintText?.toString(),
-            isPassword = node.isPassword,
-            isEditable = node.isEditable,
-            isClickable = node.isClickable,
-            children = children,
-        )
+    override fun onInterrupt() {
+        FlowCoordinator.stop("Accessibility service interrupted", allowDismiss = false)
     }
 
     companion object {
@@ -69,7 +73,6 @@ class UssdExecutorService : AccessibilityService() {
         private const val SELF_EVENT_DEBOUNCE_MS = 250L
         private val ALLOWED_PACKAGES = setOf("com.android.phone", "com.android.telephony")
 
-        // S3 ships with no real goal enabled; S4 wires the first flow.
         @Volatile
         var activeRunner: FlowRunner? = null
     }

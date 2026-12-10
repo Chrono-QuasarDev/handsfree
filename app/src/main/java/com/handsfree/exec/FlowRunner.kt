@@ -7,15 +7,21 @@ import com.handsfree.core.parse.ScreenClass
 import com.handsfree.core.parse.StabilityTracker
 
 class FlowRunner(
-    private val flowId: String,
-    private val entryCode: String,
+    val flowId: String,
+    val entryCode: String,
     private val engine: FlowEngine,
     private val stabilityTracker: StabilityTracker = StabilityTracker(),
-    private val sessionLog: SessionLog = SessionLog(),
+    val sessionLog: SessionLog = SessionLog(),
 ) {
     private var terminalHalt: ExecutorStep.Halt? = null
     private var completed: Boolean = false
     private var actedOnHash: String? = null
+
+    val isFinished: Boolean
+        get() = completed || terminalHalt != null
+
+    val lastHaltReason: String?
+        get() = terminalHalt?.reason
 
     fun onScreen(screen: ClassifiedScreen, nowMs: Long): ExecutorStep {
         terminalHalt?.let { return it }
@@ -40,18 +46,42 @@ class FlowRunner(
         }
 
         val engineResult = engine.onScreen(screen.toUssdScreen())
+        if (engineResult is EngineResult.Halted) {
+            val reason = engineResult.reason.toString()
+            val halt = ExecutorStep.Halt(reason)
+            terminalHalt = halt
+            sessionLog.record(nowMs, flowId, entryCode, screen.screenClass, haltReason = reason)
+            return halt
+        }
+
+        // Unknown and Error screens must never complete as Done or execute an action.
+        if (screen.screenClass == ScreenClass.Unknown || screen.screenClass == ScreenClass.Error) {
+            val halt = ExecutorStep.Halt("NoRule")
+            terminalHalt = halt
+            sessionLog.record(nowMs, flowId, entryCode, screen.screenClass, haltReason = "NoRule")
+            return halt
+        }
+
         val step = ActionPlanner.plan(engineResult, screen)
 
         when (step) {
             is ExecutorStep.TypeKey -> {
                 actedOnHash = hash
+                val tapLabel = (engineResult as? EngineResult.Action.TapOption)?.label
+                val matchedOption = tapLabel
+                    ?.let { label ->
+                        screen.options.firstOrNull {
+                            it.label.trim().equals(label.trim(), ignoreCase = true) && it.key == step.key
+                        }
+                    }
+                    ?: screen.options.firstOrNull { it.key == step.key }
                 sessionLog.record(
                     timestampMs = nowMs,
                     flowId = flowId,
                     entryCode = entryCode,
                     screenClass = screen.screenClass,
-                    matchedLabel = (engineResult as? EngineResult.Action.TapOption)?.label,
-                    typedKey = step.key,
+                    matchedLabel = tapLabel,
+                    typedKey = matchedOption?.let { LoggedKey.OptionKey.fromOption(it) },
                 )
             }
             is ExecutorStep.TypeText -> {
@@ -71,15 +101,25 @@ class FlowRunner(
                 if (engineResult is EngineResult.Done) {
                     completed = true
                     sessionLog.record(nowMs, flowId, entryCode, screen.screenClass)
-                } else if (engineResult is EngineResult.Halted) {
-                    val reason = engineResult.reason.toString()
-                    terminalHalt = ExecutorStep.Halt(reason)
-                    sessionLog.record(nowMs, flowId, entryCode, screen.screenClass, haltReason = reason)
                 }
             }
             is ExecutorStep.PressSend -> Unit
         }
 
         return step
+    }
+
+    fun recordExternalHalt(reason: String, screenClass: ScreenClass, nowMs: Long) {
+        if (isFinished) return
+        val halt = ExecutorStep.Halt(reason)
+        terminalHalt = halt
+        sessionLog.record(nowMs, flowId, entryCode, screenClass, haltReason = reason)
+    }
+
+    fun recordManualStop(nowMs: Long) {
+        if (isFinished) return
+        val halt = ExecutorStep.Halt("UserStopped")
+        terminalHalt = halt
+        sessionLog.record(nowMs, flowId, entryCode, ScreenClass.Unknown, haltReason = "UserStopped")
     }
 }

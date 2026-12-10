@@ -186,6 +186,8 @@ class ActionPlannerTest {
                 sendClicked = true
                 return true
             }
+            override fun clickCancel() = false
+            override fun clickOk() = false
         }
 
         val ok = StepExecutor.execute(ExecutorStep.TypeKey("1"), goodDriver)
@@ -202,6 +204,8 @@ class ActionPlannerTest {
                 mismatchSendClicked = true
                 return true
             }
+            override fun clickCancel() = false
+            override fun clickOk() = false
         }
         assertTrue(StepExecutor.execute(ExecutorStep.TypeKey("1"), staleDriver) is ExecutorStep.Halt)
         assertFalse(mismatchSendClicked)
@@ -211,7 +215,72 @@ class ActionPlannerTest {
             override fun setText(value: String) = true
             override fun readText() = "1234"
             override fun clickSend() = true
+            override fun clickCancel() = false
+            override fun clickOk() = false
         }
         assertEquals(ExecutorStep.Halt("PinGate"), StepExecutor.execute(ExecutorStep.TypeText("1234"), pinDriver))
+    }
+
+    @Test
+    fun `StepExecutor dismiss clicks Cancel or OK only on Menu, plain Input, and Result screens`() {
+        class RecordingDriver(
+            private val password: Boolean = false,
+            private val hasCancel: Boolean = true,
+            private val hasOk: Boolean = false,
+        ) : NodeDriver {
+            var cancelClicks = 0
+            var okClicks = 0
+            override fun isPasswordField() = password
+            override fun setText(value: String) = false
+            override fun readText(): String? = null
+            override fun clickSend() = false
+            override fun clickCancel(): Boolean {
+                if (!hasCancel) return false
+                cancelClicks++
+                return true
+            }
+            override fun clickOk(): Boolean {
+                if (!hasOk) return false
+                okClicks++
+                return true
+            }
+        }
+
+        val menuDriver = RecordingDriver(hasCancel = true)
+        assertTrue(StepExecutor.dismiss(menuScreen("1" to "Data"), menuDriver))
+        assertEquals(1, menuDriver.cancelClicks)
+        assertEquals(0, menuDriver.okClicks)
+
+        val plainInputDriver = RecordingDriver(hasCancel = true)
+        assertTrue(StepExecutor.dismiss(inputScreen(isPassword = false), plainInputDriver))
+        assertEquals(1, plainInputDriver.cancelClicks)
+
+        val okResultDriver = RecordingDriver(hasCancel = false, hasOk = true)
+        val resultScreen = ClassifiedScreen(ScreenClass.Result, "Done", "Done", buttons = listOf("OK"))
+        assertTrue(StepExecutor.dismiss(resultScreen, okResultDriver))
+        assertEquals(1, okResultDriver.okClicks)
+        assertEquals(0, okResultDriver.cancelClicks)
+
+        val cancelResultDriver = RecordingDriver(hasCancel = true, hasOk = false)
+        assertTrue(StepExecutor.dismiss(resultScreen, cancelResultDriver))
+        assertEquals(1, cancelResultDriver.cancelClicks)
+
+        // Never dismiss PinGate, Error, Unknown, Transient, or any screen with a live password field.
+        for (unsafeScreen in listOf(
+            inputScreen(isPassword = true),
+            ClassifiedScreen(ScreenClass.Error, "Failed", "Failed", buttons = listOf("Cancel")),
+            ClassifiedScreen(ScreenClass.Unknown, "?", "?", buttons = listOf("Cancel")),
+            ClassifiedScreen(ScreenClass.Transient, "Running", "Running"),
+        )) {
+            val driver = RecordingDriver(hasCancel = true, hasOk = true)
+            assertFalse("Must refuse dismiss on ${unsafeScreen.screenClass}", StepExecutor.dismiss(unsafeScreen, driver))
+            assertEquals(0, driver.cancelClicks)
+            assertEquals(0, driver.okClicks)
+        }
+
+        val livePinDriver = RecordingDriver(password = true, hasCancel = true, hasOk = true)
+        assertFalse(StepExecutor.dismiss(menuScreen("1" to "Data"), livePinDriver))
+        assertEquals(0, livePinDriver.cancelClicks)
+        assertEquals(0, livePinDriver.okClicks)
     }
 }
