@@ -67,13 +67,21 @@ class FlowRunner(
         when (step) {
             is ExecutorStep.TypeKey -> {
                 actedOnHash = hash
+                val tapLabel = (engineResult as? EngineResult.Action.TapOption)?.label
+                val matchedOption = tapLabel
+                    ?.let { label ->
+                        screen.options.firstOrNull {
+                            it.label.trim().equals(label.trim(), ignoreCase = true) && it.key == step.key
+                        }
+                    }
+                    ?: screen.options.firstOrNull { it.key == step.key }
                 sessionLog.record(
                     timestampMs = nowMs,
                     flowId = flowId,
                     entryCode = entryCode,
                     screenClass = screen.screenClass,
-                    matchedLabel = (engineResult as? EngineResult.Action.TapOption)?.label,
-                    typedKey = step.key,
+                    matchedLabel = tapLabel,
+                    typedKey = matchedOption?.let { LoggedKey.OptionKey.fromOption(it) },
                 )
             }
             is ExecutorStep.TypeText -> {

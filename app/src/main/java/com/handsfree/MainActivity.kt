@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
                 when (val result = FlowLoader.loadFromAssets(this@MainActivity)) {
                     is FlowParseResult.Failure -> {
                         val reason = result.errors.joinToString("; ") { "${it.path}: ${it.reason}" }
-                        FlowCoordinator.stop("Flow load error: $reason")
+                        FlowCoordinator.stop("Flow load error: $reason", allowDismiss = false)
                     }
                     is FlowParseResult.Success -> {
                         FlowCoordinator.start(result.flow) { entry ->
