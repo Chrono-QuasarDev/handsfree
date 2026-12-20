@@ -2,6 +2,9 @@ package com.handsfree.exec
 
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
+import com.handsfree.core.parse.ClassifiedScreen
+import com.handsfree.core.parse.ParseNode
+import com.handsfree.core.parse.ScreenParser
 
 /**
  * Live Android [NodeDriver] backed by [rootProvider].
@@ -40,6 +43,16 @@ class AndroidNodeDriver(
         return clickButton(root, "Send")
     }
 
+    override fun clickCancel(): Boolean {
+        val root = rootProvider() ?: return false
+        return clickButton(root, "Cancel")
+    }
+
+    override fun clickOk(): Boolean {
+        val root = rootProvider() ?: return false
+        return clickButton(root, "OK")
+    }
+
     private fun findEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         if (node.isEditable || node.className?.toString()?.contains("EditText", ignoreCase = true) == true) {
             return node
@@ -70,4 +83,37 @@ object UssdNodeExecutor {
 
     fun execute(rootProvider: () -> AccessibilityNodeInfo?, step: ExecutorStep): ExecutorStep =
         StepExecutor.execute(step, AndroidNodeDriver(rootProvider))
+
+    /**
+     * Dismisses the currently visible USSD dialog on completion or explicit user stop.
+     * Re-parses the live active window root and delegates to [StepExecutor.dismiss] so
+     * Error, PinGate / password, Unknown, and Transient dialogs are never clicked.
+     */
+    fun cancelOnUserStop(
+        screen: ClassifiedScreen,
+        rootProvider: () -> AccessibilityNodeInfo?,
+    ): Boolean {
+        val liveRoot = rootProvider() ?: return false
+        val liveScreen = ScreenParser.parse(toParseNode(liveRoot), screen.sourcePackage)
+        return StepExecutor.dismiss(liveScreen, AndroidNodeDriver(rootProvider))
+    }
+
+    internal fun toParseNode(node: AccessibilityNodeInfo): ParseNode {
+        val children = buildList {
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                add(toParseNode(child))
+            }
+        }
+        return ParseNode(
+            className = node.className?.toString(),
+            text = if (node.isPassword) null else node.text?.toString(),
+            contentDescription = node.contentDescription?.toString(),
+            hintText = node.hintText?.toString(),
+            isPassword = node.isPassword,
+            isEditable = node.isEditable,
+            isClickable = node.isClickable,
+            children = children,
+        )
+    }
 }

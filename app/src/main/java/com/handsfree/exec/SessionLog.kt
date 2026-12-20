@@ -1,6 +1,38 @@
 package com.handsfree.exec
 
+import com.handsfree.core.parse.ParsedOption
 import com.handsfree.core.parse.ScreenClass
+
+/**
+ * Constrained key representation for [SessionLogEntry]. Only parser-verified menu option keys
+ * and fixed lifecycle sentinels (`<dial>`, `<cancel>`) are representable; reply text cannot enter.
+ */
+sealed interface LoggedKey {
+    val value: String
+
+    class OptionKey private constructor(override val value: String) : LoggedKey {
+        override fun equals(other: Any?): Boolean = other is OptionKey && value == other.value
+        override fun hashCode(): Int = value.hashCode()
+        override fun toString(): String = value
+
+        companion object {
+            fun fromOption(option: ParsedOption): OptionKey {
+                require(option.key.isNotBlank()) { "Option key must not be blank" }
+                return OptionKey(option.key)
+            }
+        }
+    }
+
+    data object Dial : LoggedKey {
+        override val value: String = "<dial>"
+        override fun toString(): String = value
+    }
+
+    data object Cancel : LoggedKey {
+        override val value: String = "<cancel>"
+        override fun toString(): String = value
+    }
+}
 
 data class SessionLogEntry(
     val timestampMs: Long,
@@ -8,13 +40,13 @@ data class SessionLogEntry(
     val entryCode: String,
     val screenClass: String,
     val matchedLabel: String? = null,
-    val typedKey: String? = null,
+    val typedKey: LoggedKey? = null,
     val haltReason: String? = null,
 ) {
     fun formatLine(): String = buildString {
         append("[$timestampMs] flow=$flowId entry=$entryCode class=$screenClass")
         if (matchedLabel != null) append(" option=\"$matchedLabel\"")
-        if (typedKey != null) append(" key=$typedKey")
+        if (typedKey != null) append(" key=${typedKey.value}")
         if (haltReason != null) append(" halt=$haltReason")
     }
 }
@@ -34,14 +66,34 @@ class SessionLog {
         entryCode: String,
         screenClass: ScreenClass,
         matchedLabel: String? = null,
-        typedKey: String? = null,
+        typedKey: LoggedKey? = null,
+        haltReason: String? = null,
+    ) {
+        recordEvent(
+            timestampMs = timestampMs,
+            flowId = flowId,
+            entryCode = entryCode,
+            eventClass = screenClass.toString(),
+            matchedLabel = matchedLabel,
+            typedKey = typedKey,
+            haltReason = haltReason,
+        )
+    }
+
+    fun recordEvent(
+        timestampMs: Long,
+        flowId: String,
+        entryCode: String,
+        eventClass: String,
+        matchedLabel: String? = null,
+        typedKey: LoggedKey? = null,
         haltReason: String? = null,
     ) {
         _entries += SessionLogEntry(
             timestampMs = timestampMs,
             flowId = flowId,
             entryCode = entryCode,
-            screenClass = screenClass.toString(),
+            screenClass = eventClass,
             matchedLabel = matchedLabel,
             typedKey = typedKey,
             haltReason = haltReason,

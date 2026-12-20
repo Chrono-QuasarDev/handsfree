@@ -16,8 +16,9 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :core:model:test :core:parse:test :core:engine:test :core:engine:jacocoTestCoverageVerification
+      - run: ./gradlew :core:model:test :core:parse:test :core:engine:test :core:engine:jacocoTestCoverageVerification :app:testDebugUnitTest
       - run: test -f core/parse/build/test-results/test/TEST-com.handsfree.core.parse.ScreenParserTest.xml
+      - run: test -f app/build/test-results/testDebugUnitTest/TEST-com.handsfree.exec.DataBalanceDeskTest.xml
       - run: ./gradlew :core:engine:jacocoTestReport
       - run: |
           python3 - <<'EOF'
