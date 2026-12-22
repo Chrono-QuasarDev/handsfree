@@ -10,6 +10,12 @@ interface NodeDriver {
     fun clickSend(): Boolean
     fun clickCancel(): Boolean
     fun clickOk(): Boolean
+    fun diagnosticSummary(): String = ""
+}
+
+sealed interface StepProgress {
+    data class Done(val step: ExecutorStep) : StepProgress
+    data object PendingVerification : StepProgress
 }
 
 /**
@@ -19,9 +25,12 @@ interface NodeDriver {
  */
 object StepExecutor {
 
+    private const val MAX_VERIFY_ATTEMPTS = 6
+    private const val RETRY_SET_TEXT_AT_ATTEMPT = 3
+
     fun execute(step: ExecutorStep, driver: NodeDriver): ExecutorStep = when (step) {
-        is ExecutorStep.TypeKey -> typeVerifyAndSend(step.key, driver)
-        is ExecutorStep.TypeText -> typeVerifyAndSend(step.value, driver)
+        is ExecutorStep.TypeKey -> typeVerifyAndSendImmediate(step.key, driver)
+        is ExecutorStep.TypeText -> typeVerifyAndSendImmediate(step.value, driver)
         is ExecutorStep.PressSend -> if (driver.clickSend()) {
             ExecutorStep.PressSend
         } else {
@@ -29,6 +38,72 @@ object StepExecutor {
         }
         is ExecutorStep.Halt,
         is ExecutorStep.NoOp -> step
+    }
+
+    fun beginTyping(step: ExecutorStep): TypingSession? = when (step) {
+        is ExecutorStep.TypeKey -> TypingSession(step.key)
+        is ExecutorStep.TypeText -> TypingSession(step.value)
+        is ExecutorStep.PressSend,
+        is ExecutorStep.Halt,
+        is ExecutorStep.NoOp -> null
+    }
+
+    class TypingSession(
+        private val targetValue: String,
+        private val maxAttempts: Int = MAX_VERIFY_ATTEMPTS,
+        private val retrySetTextAttempt: Int = RETRY_SET_TEXT_AT_ATTEMPT,
+    ) {
+        private var attempts: Int = 0
+        private var finished: Boolean = false
+
+        fun start(driver: NodeDriver): StepProgress {
+            if (finished) return StepProgress.Done(ExecutorStep.NoOp)
+            if (driver.isPasswordField()) {
+                finished = true
+                return StepProgress.Done(ExecutorStep.Halt("PinGate"))
+            }
+            if (!driver.setText(targetValue)) {
+                finished = true
+                return StepProgress.Done(ExecutorStep.Halt(failedSetTextReason(driver)))
+            }
+            return pollNext(driver)
+        }
+
+        fun pollNext(driver: NodeDriver): StepProgress {
+            if (finished) return StepProgress.Done(ExecutorStep.NoOp)
+            attempts++
+
+            if (driver.isPasswordField()) {
+                finished = true
+                return StepProgress.Done(ExecutorStep.Halt("PinGate"))
+            }
+
+            if (driver.readText() == targetValue) {
+                finished = true
+                return StepProgress.Done(
+                    if (driver.clickSend()) ExecutorStep.PressSend else ExecutorStep.Halt("Failed to click Send")
+                )
+            }
+
+            if (attempts == retrySetTextAttempt) {
+                if (driver.isPasswordField()) {
+                    finished = true
+                    return StepProgress.Done(ExecutorStep.Halt("PinGate"))
+                }
+                if (driver.setText(targetValue) && !driver.isPasswordField() && driver.readText() == targetValue) {
+                    finished = true
+                    return StepProgress.Done(
+                        if (driver.clickSend()) ExecutorStep.PressSend else ExecutorStep.Halt("Failed to click Send")
+                    )
+                }
+            }
+
+            if (attempts >= maxAttempts) {
+                finished = true
+                return StepProgress.Done(ExecutorStep.Halt(mismatchReason(driver)))
+            }
+            return StepProgress.PendingVerification
+        }
     }
 
     /**
@@ -60,19 +135,36 @@ object StepExecutor {
         -> false
     }
 
-    private fun typeVerifyAndSend(value: String, driver: NodeDriver): ExecutorStep {
+    private fun typeVerifyAndSendImmediate(value: String, driver: NodeDriver): ExecutorStep {
         if (driver.isPasswordField()) {
             return ExecutorStep.Halt("PinGate")
         }
         if (!driver.setText(value)) {
-            return ExecutorStep.Halt("Failed to set reply text")
+            return ExecutorStep.Halt(failedSetTextReason(driver))
+        }
+        if (driver.isPasswordField()) {
+            return ExecutorStep.Halt("PinGate")
         }
         if (driver.readText() != value) {
-            return ExecutorStep.Halt("Reply field verification mismatch — Send aborted")
+            return ExecutorStep.Halt(mismatchReason(driver))
         }
         if (!driver.clickSend()) {
             return ExecutorStep.Halt("Failed to click Send")
         }
         return ExecutorStep.PressSend
+    }
+
+    private fun failedSetTextReason(driver: NodeDriver): String {
+        val diag = driver.diagnosticSummary()
+        return if (diag.isBlank()) "Failed to set reply text" else "Failed to set reply text ($diag)"
+    }
+
+    private fun mismatchReason(driver: NodeDriver): String {
+        val diag = driver.diagnosticSummary()
+        return if (diag.isBlank()) {
+            "Reply field verification mismatch — Send aborted"
+        } else {
+            "Reply field verification mismatch ($diag) — Send aborted"
+        }
     }
 }
