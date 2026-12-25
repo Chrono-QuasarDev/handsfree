@@ -36,6 +36,10 @@ class UssdExecutorService : AccessibilityService() {
 
         FlowCoordinator.registerDismissHandler(serviceDismissHandler)
 
+        if (event?.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            return
+        }
+
         val now = System.currentTimeMillis()
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             now - lastActionAtMs < SELF_EVENT_DEBOUNCE_MS

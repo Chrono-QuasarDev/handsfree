@@ -22,6 +22,19 @@ class UssdCaptureService : AccessibilityService() {
             return
         }
 
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            if (event.isPassword || event.source?.isPassword == true) return
+            val typed = event.text.joinToString("").trim()
+            if (typed.isNotEmpty()) {
+                CaptureState.recordUserInput(
+                    rawInput = typed,
+                    isPasswordEvent = false,
+                    outputDir = filesDir,
+                )
+            }
+            return
+        }
+
         val root = rootInActiveWindow ?: return
         val raw = NodeTreeBuilder.fromAccessibilityNode(root)
         val dump = CaptureState.recordFrame(
