@@ -269,7 +269,7 @@ class FsmFlowEngine(
     }
 
     companion object {
-        private val LEADING_INDEX_REGEX = Regex("^\\s*[0-9#*]{1,3}[.):\\-]?\\s+(?=\\D)")
+        private val LEADING_INDEX_REGEX = Regex("^\\s*(?:[#*]|\\d{1,3}[.):\\-])\\s+(?=\\D)")
         private val MULTI_SPACE_REGEX = Regex("\\s+")
         private val TRAILING_PUNCT_REGEX = Regex("[.,:;!?]+$")
         private val PIN_PHRASE_REGEX = Regex(
