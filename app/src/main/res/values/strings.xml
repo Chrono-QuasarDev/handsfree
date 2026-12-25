@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Project Handsfree</string>
+    <string name="accessibility_service_label">Handsfree — automation</string>
+    <string name="accessibility_service_description">Reads active USSD phone menus only during a flow you start, selects the options you requested, and stops before any PIN prompt. Works completely offline and never reads other apps, keystrokes, or PINs.</string>
+    <string name="capture_service_label">Handsfree — capture (debug only)</string>
+</resources>

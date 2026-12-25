@@ -17,6 +17,8 @@ class UssdExecutorService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingStepRunnable: Runnable? = null
     private var pendingVerificationRunnable: Runnable? = null
+    private var watchdogRunnable: Runnable? = null
+    private var watchedRunner: ActiveFlowRunner? = null
 
     private val serviceDismissHandler: (ClassifiedScreen) -> Boolean = { screen ->
         cancelPendingActions()
@@ -29,24 +31,24 @@ class UssdExecutorService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        cancelPendingActions()
-        FlowCoordinator.registerDismissHandler(null)
+        teardownService("Accessibility service disconnected")
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        cancelPendingActions()
-        FlowCoordinator.registerDismissHandler(null)
+        teardownService("Accessibility service stopped")
         super.onDestroy()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val runner = activeRunner ?: run {
             cancelPendingActions()
+            cancelWatchdog()
             return
         }
+        armWatchdogIfNeeded(runner)
         val pkg = event?.packageName?.toString().orEmpty()
-        if (pkg !in ALLOWED_PACKAGES) return
+        if (pkg !in OemTelephonyPackages.ALLOWED) return
 
         FlowCoordinator.registerDismissHandler(serviceDismissHandler)
 
@@ -104,8 +106,38 @@ class UssdExecutorService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        teardownService("Accessibility service interrupted")
+    }
+
+    private fun teardownService(reason: String) {
         cancelPendingActions()
-        FlowCoordinator.stop("Accessibility service interrupted", allowDismiss = false)
+        cancelWatchdog()
+        FlowCoordinator.registerDismissHandler(null)
+        if (activeRunner != null) {
+            FlowCoordinator.stop(reason, allowDismiss = false)
+        }
+    }
+
+    private fun armWatchdogIfNeeded(runner: ActiveFlowRunner) {
+        if (watchedRunner === runner && watchdogRunnable != null) return
+        cancelWatchdog()
+        watchedRunner = runner
+        val watchdog = Runnable {
+            watchdogRunnable = null
+            if (activeRunner === runner) {
+                cancelPendingActions()
+                FlowCoordinator.stop("Session timed out (90s safety limit)", allowDismiss = false)
+            }
+            watchedRunner = null
+        }
+        watchdogRunnable = watchdog
+        mainHandler.postDelayed(watchdog, MAX_SESSION_WATCHDOG_MS)
+    }
+
+    private fun cancelWatchdog() {
+        watchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+        watchdogRunnable = null
+        watchedRunner = null
     }
 
     private fun activeDialogRoot(event: AccessibilityEvent?): AccessibilityNodeInfo? {
@@ -202,7 +234,7 @@ class UssdExecutorService : AccessibilityService() {
         private const val TAG = "UssdExecutorService"
         private const val SELF_EVENT_DEBOUNCE_MS = 250L
         private const val VERIFY_POLL_INTERVAL_MS = 45L
-        private val ALLOWED_PACKAGES = setOf("com.android.phone", "com.android.telephony")
+        private const val MAX_SESSION_WATCHDOG_MS = 90_000L
 
         @Volatile
         var stepDelayMs: Long = 1_000L

@@ -254,28 +254,30 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                        if (BuildConfig.DEBUG) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-                        Text(text = captureState.statusText, style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton(
-                            onClick = {
-                                if (captureState.isArmed) CaptureState.disarm() else CaptureState.arm()
-                            },
-                        ) {
-                            Text(text = if (captureState.isArmed) "Disarm capture" else "Arm capture")
-                        }
-                        captureState.lastCaptureFile?.let { file ->
-                            OutlinedButton(onClick = { shareCapture(file) }) {
-                                Text(text = "Share last capture")
+                            Text(text = captureState.statusText, style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(
+                                onClick = {
+                                    if (captureState.isArmed) CaptureState.disarm() else CaptureState.arm()
+                                },
+                            ) {
+                                Text(text = if (captureState.isArmed) "Disarm capture" else "Arm capture")
                             }
-                            OutlinedButton(onClick = {
-                                generatedSummary = generateAndShareFlow(file)
-                            }) {
-                                Text(text = "Generate FSM flow from capture")
+                            captureState.lastCaptureFile?.let { file ->
+                                OutlinedButton(onClick = { shareCapture(file) }) {
+                                    Text(text = "Share last capture")
+                                }
+                                OutlinedButton(onClick = {
+                                    generatedSummary = generateAndShareFlow(file)
+                                }) {
+                                    Text(text = "Generate FSM flow from capture")
+                                }
                             }
-                        }
-                        generatedSummary?.let { msg ->
-                            Text(text = msg, style = MaterialTheme.typography.bodySmall)
+                            generatedSummary?.let { msg ->
+                                Text(text = msg, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }

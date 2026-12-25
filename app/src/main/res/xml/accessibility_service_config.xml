@@ -3,6 +3,8 @@
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewTextChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
+    android:canPerformGestures="false"
     android:canRetrieveWindowContent="true"
+    android:description="@string/accessibility_service_description"
     android:notificationTimeout="20"
-    android:packageNames="com.android.phone,com.android.telephony,com.android.server.telecom,com.samsung.android.incallui,com.samsung.android.dialer,com.google.android.dialer" />
+    android:packageNames="com.android.phone,com.android.telephony,com.android.server.telecom,com.android.dialer,com.android.incallui,com.samsung.android.incallui,com.samsung.android.dialer,com.google.android.dialer,com.mediatek.dialer,com.transsion.dialer,com.sh.smart.caller,com.miui.phone" />

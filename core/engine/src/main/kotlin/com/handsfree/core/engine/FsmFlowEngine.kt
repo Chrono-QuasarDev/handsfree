@@ -247,7 +247,8 @@ class FsmFlowEngine(
         for (synonym in synonyms) {
             val target = normalize(stripNumericPrefix(synonym))
             if (target.isEmpty()) continue
-            val partial = options.filter { normalize(it.label).contains(target) }
+            val boundaryRegex = Regex("(?<![0-9a-zA-Z])${Regex.escape(target)}(?![0-9a-zA-Z])")
+            val partial = options.filter { boundaryRegex.containsMatchIn(normalize(it.label)) }
             if (partial.size == 1) return partial[0]
             if (partial.size > 1) return null
         }
