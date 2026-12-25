@@ -1,9 +1,12 @@
 package com.handsfree
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -25,6 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.handsfree.capture.CaptureState
 import com.handsfree.core.engine.FlowParseResult
 import com.handsfree.core.engine.FsmParseResult
@@ -44,6 +50,7 @@ import com.handsfree.core.parse.CaptureToFlowGenerator
 import com.handsfree.exec.FlowCoordinator
 import com.handsfree.exec.FlowLoader
 import com.handsfree.exec.UssdDialer
+import com.handsfree.exec.UssdExecutorService
 import java.io.File
 import kotlinx.coroutines.delay
 
@@ -54,6 +61,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val captureState by CaptureState.state.collectAsState()
             val runnerState by FlowCoordinator.state.collectAsState()
+            var automationEnabled by remember { mutableStateOf(isAutomationServiceEnabled()) }
             var hasCallPermission by remember {
                 mutableStateOf(
                     ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) ==
@@ -66,6 +74,20 @@ class MainActivity : ComponentActivity() {
             var telecelEntry by remember { mutableStateOf("*700#") }
             var telecelAmount by remember { mutableStateOf("0.1") }
             var generatedSummary by remember { mutableStateOf<String?>(null) }
+
+            DisposableEffect(lifecycle) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        automationEnabled = isAutomationServiceEnabled()
+                        hasCallPermission = ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.CALL_PHONE,
+                        ) == PackageManager.PERMISSION_GRANTED
+                    }
+                }
+                lifecycle.addObserver(observer)
+                onDispose { lifecycle.removeObserver(observer) }
+            }
 
             fun launchTelecelFlexiFlow(entryCode: String, amountGhs: String) {
                 when (val result = FlowLoader.loadFsmFromAssets(this@MainActivity)) {
@@ -136,6 +158,26 @@ class MainActivity : ComponentActivity() {
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(text = "Project Handsfree", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            text = if (automationEnabled) {
+                                "Automation service: ON"
+                            } else {
+                                "Automation service: OFF — enable 'Handsfree — automation' in Accessibility settings"
+                            },
+                            color = if (automationEnabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (!automationEnabled) {
+                            OutlinedButton(
+                                onClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                            ) {
+                                Text(text = "Open Accessibility settings")
+                            }
+                        }
                         Text(text = runnerState.statusText)
 
                         Button(
@@ -313,6 +355,16 @@ class MainActivity : ComponentActivity() {
             putExtra(Intent.EXTRA_TEXT, lines.joinToString("\n"))
         }
         startActivity(Intent.createChooser(intent, "Share session log"))
+    }
+
+    private fun isAutomationServiceEnabled(): Boolean {
+        val am = getSystemService(AccessibilityManager::class.java) ?: return false
+        val enabled = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+        val expectedClass = UssdExecutorService::class.java.name
+        return enabled.any { info ->
+            val serviceInfo = info.resolveInfo?.serviceInfo ?: return@any false
+            serviceInfo.packageName == packageName && serviceInfo.name == expectedClass
+        }
     }
 
     private fun shareCapture(file: File) {

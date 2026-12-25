@@ -91,7 +91,7 @@
   ],
   "guards": {
     "maxHops": 3,
-    "stepTimeoutMs": 15000,
+    "stepTimeoutMs": 30000,
     "globalTimeoutMs": 90000,
     "noRetryOnFinancialCommit": true
   }

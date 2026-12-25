@@ -15,9 +15,13 @@ class AndroidNodeDriver(
     private val rootProvider: () -> AccessibilityNodeInfo?,
 ) : NodeDriver {
 
+    private var lastSetTextResult: Boolean? = null
+
     override fun isPasswordField(): Boolean {
         val root = rootProvider() ?: return true
+        root.refresh()
         val input = findEditable(root) ?: return false
+        input.refresh()
         return input.isPassword
     }
 
@@ -38,7 +42,9 @@ class AndroidNodeDriver(
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
         }
-        return input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        return input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args).also {
+            lastSetTextResult = it
+        }
     }
 
     override fun readText(): String? {
@@ -50,18 +56,30 @@ class AndroidNodeDriver(
         return input.text?.toString()
     }
 
+    override fun diagnosticSummary(): String {
+        val root = rootProvider() ?: return "root=null"
+        root.refresh()
+        val input = findEditable(root) ?: return "edit=null"
+        input.refresh()
+        val len = if (input.isPassword) -1 else (input.text?.length ?: -1)
+        return "len=$len,focused=${input.isFocused},editable=${input.isEditable},setText=$lastSetTextResult"
+    }
+
     override fun clickSend(): Boolean {
         val root = rootProvider() ?: return false
+        root.refresh()
         return clickButton(root, "Send")
     }
 
     override fun clickCancel(): Boolean {
         val root = rootProvider() ?: return false
+        root.refresh()
         return clickButton(root, "Cancel")
     }
 
     override fun clickOk(): Boolean {
         val root = rootProvider() ?: return false
+        root.refresh()
         return clickButton(root, "OK")
     }
 
@@ -92,6 +110,9 @@ class AndroidNodeDriver(
 }
 
 object UssdNodeExecutor {
+
+    fun driver(rootProvider: () -> AccessibilityNodeInfo?): NodeDriver =
+        AndroidNodeDriver(rootProvider)
 
     fun execute(rootProvider: () -> AccessibilityNodeInfo?, step: ExecutorStep): ExecutorStep =
         StepExecutor.execute(step, AndroidNodeDriver(rootProvider))
