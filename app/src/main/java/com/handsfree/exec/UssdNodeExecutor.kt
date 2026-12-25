@@ -8,8 +8,8 @@ import com.handsfree.core.parse.ScreenParser
 
 /**
  * Live Android [NodeDriver] backed by [rootProvider].
- * Re-acquires the active window root between SET_TEXT, read-back verification, and clicking Send
- * so re-rendered USSD dialogs never fail on stale node handles.
+ * Re-acquires and refreshes the active window root between SET_TEXT, read-back verification,
+ * and clicking Send so re-rendered USSD dialogs never fail on stale node handles.
  */
 class AndroidNodeDriver(
     private val rootProvider: () -> AccessibilityNodeInfo?,

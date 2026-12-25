@@ -286,4 +286,61 @@ class ScreenParserTest {
         assertFalse(tracker.observe(menuTwoOptions))
         assertTrue(tracker.observe(menuTwoOptions))
     }
+
+    @Test
+    fun `real telecel data bundles capture replays all 7 frames and classifies root menu with Borrow Credit as Menu`() {
+        val dump = loadCapture("telecel-data-bundles-SM-A175F-2026-12-25.json")
+        val frames = dump.effectiveFrames()
+        assertEquals(7, frames.size)
+
+        val parsed = frames.map { ScreenParser.parse(it.root, dump.sourcePackage) }
+
+        assertEquals(ScreenClass.Transient, parsed[0].screenClass)
+
+        // Option "8. Borrow Credit" must NOT turn the Telecel root menu into Error.
+        assertEquals(ScreenClass.Menu, parsed[1].screenClass)
+        assertEquals("Telecel Data Bundles", parsed[1].title)
+        assertEquals(8, parsed[1].options.size)
+        assertEquals(ParsedOption("1", "Buy Data"), parsed[1].options[0])
+        assertEquals(ParsedOption("8", "Borrow Credit"), parsed[1].options[7])
+
+        // Two-digit option "10. Boss Plan" parses cleanly with an empty title.
+        assertEquals(ScreenClass.Menu, parsed[2].screenClass)
+        assertEquals("", parsed[2].title)
+        assertEquals(11, parsed[2].options.size)
+        assertEquals(ParsedOption("10", "Boss Plan"), parsed[2].options[9])
+        assertEquals(ParsedOption("0", "Back"), parsed[2].options[10])
+
+        // Amount prompt with "0. Back" control option classifies as non-password Input.
+        assertEquals(ScreenClass.Input(isPassword = false), parsed[3].screenClass)
+        assertEquals("Enter amount GHs(0.02 - 999.99)", parsed[3].title)
+        assertEquals(listOf(ParsedOption("0", "Back")), parsed[3].options)
+
+        assertEquals(ScreenClass.Menu, parsed[4].screenClass)
+        assertEquals("Select preferred bundle", parsed[4].title)
+        assertEquals(
+            listOf(
+                ParsedOption("1", "6 MB - 1 day"),
+                ParsedOption("2", "4 MB - No expiry"),
+                ParsedOption("0", "Back"),
+            ),
+            parsed[4].options,
+        )
+
+        assertEquals(ScreenClass.Menu, parsed[5].screenClass)
+        assertEquals("GHS0.1 gives you 6 MB valid for 1 day", parsed[5].title)
+        assertEquals(
+            listOf(
+                ParsedOption("1", "Pay with Airtime"),
+                ParsedOption("2", "Pay with Telecel Cash"),
+                ParsedOption("0", "Back"),
+            ),
+            parsed[5].options,
+        )
+
+        assertEquals(ScreenClass.Result, parsed[6].screenClass)
+        assertEquals("You have purchased 6 MB @GHs0.1 valid for 1 day.", parsed[6].title)
+        assertNull(parsed[6].inputField)
+        assertEquals(listOf("OK"), parsed[6].buttons)
+    }
 }

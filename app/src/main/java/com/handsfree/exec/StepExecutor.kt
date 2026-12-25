@@ -14,8 +14,8 @@ interface NodeDriver {
 }
 
 sealed interface StepProgress {
-    data class Done(val step: ExecutorStep) : StepProgress
     data object PendingVerification : StepProgress
+    data class Done(val step: ExecutorStep) : StepProgress
 }
 
 /**
@@ -40,9 +40,13 @@ object StepExecutor {
         is ExecutorStep.NoOp -> step
     }
 
-    fun beginTyping(step: ExecutorStep): TypingSession? = when (step) {
-        is ExecutorStep.TypeKey -> TypingSession(step.key)
-        is ExecutorStep.TypeText -> TypingSession(step.value)
+    fun beginTyping(
+        step: ExecutorStep,
+        maxAttempts: Int = MAX_VERIFY_ATTEMPTS,
+        retrySetTextAttempt: Int = RETRY_SET_TEXT_AT_ATTEMPT,
+    ): TypingSession? = when (step) {
+        is ExecutorStep.TypeKey -> TypingSession(step.key, maxAttempts, retrySetTextAttempt)
+        is ExecutorStep.TypeText -> TypingSession(step.value, maxAttempts, retrySetTextAttempt)
         is ExecutorStep.PressSend,
         is ExecutorStep.Halt,
         is ExecutorStep.NoOp -> null

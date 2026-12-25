@@ -22,6 +22,8 @@ data class ParsedCaptureFrame(
     val lastElapsedMs: Long? = null,
     val nodeCount: Int = 0,
     val root: ParseNode,
+    val selectedOptionKey: String? = null,
+    val userInput: String? = null,
 )
 
 @Serializable
@@ -34,6 +36,7 @@ data class ParsedCaptureDump(
     val nodeCount: Int = 0,
     val armWindowMs: Long = 60_000L,
     val truncated: Boolean = false,
+    val entryCode: String? = null,
     val root: ParseNode,
     val frames: List<ParsedCaptureFrame>? = null,
 ) {

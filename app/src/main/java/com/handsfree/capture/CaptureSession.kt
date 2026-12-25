@@ -26,6 +26,7 @@ class CaptureSession(
     private var sourcePackage: String = ""
     private var windowClassName: String = ""
     private var truncated: Boolean = false
+    private var entryCode: String? = null
     private val frames = mutableListOf<CaptureFrame>()
 
     fun arm(
@@ -33,6 +34,7 @@ class CaptureSession(
         capturedAt: String,
         deviceModel: String,
         androidVersion: String,
+        entryCode: String? = null,
     ) {
         armedAtMs = nowMs
         armed = true
@@ -40,6 +42,7 @@ class CaptureSession(
         this.capturedAt = capturedAt
         this.deviceModel = deviceModel
         this.androidVersion = androidVersion
+        this.entryCode = entryCode?.takeIf { it.isNotBlank() }
         sourcePackage = ""
         windowClassName = ""
         truncated = false
@@ -57,6 +60,24 @@ class CaptureSession(
 
     fun disarm() {
         armed = false
+    }
+
+    fun recordUserInput(rawInput: String, isPasswordEvent: Boolean, nowMs: Long): CaptureDump? {
+        if (!isArmed(nowMs) || isPasswordEvent) return null
+        val cleaned = rawInput.trim()
+        if (cleaned.isEmpty()) return null
+        val lastIdx = frames.lastIndex
+        if (lastIdx < 0) return null
+        val last = frames[lastIdx]
+        if (containsPasswordOrPinPrompt(last.root)) return null
+
+        val isShortOptionKey = OPTION_KEY_REGEX.matches(cleaned)
+        frames[lastIdx] = last.copy(
+            selectedOptionKey = if (isShortOptionKey) cleaned else last.selectedOptionKey,
+            userInput = if (isShortOptionKey) last.userInput else cleaned,
+            lastElapsedMs = (nowMs - armedAtMs).coerceAtLeast(0L),
+        )
+        return currentDump()
     }
 
     fun onEvent(
@@ -119,13 +140,26 @@ class CaptureSession(
             nodeCount = first.nodeCount,
             armWindowMs = armWindowMs,
             truncated = truncated,
+            entryCode = entryCode,
             root = first.root,
             frames = frames.toList(),
         )
     }
 
+    private fun containsPasswordOrPinPrompt(node: NodeSnapshot): Boolean {
+        if (node.isPassword) return true
+        val txt = node.text
+        if (!txt.isNullOrBlank() && PIN_PHRASE_REGEX.containsMatchIn(txt)) return true
+        return node.children.any { containsPasswordOrPinPrompt(it) }
+    }
+
     companion object {
         const val DEFAULT_ARM_WINDOW_MS = 60_000L
         const val DEFAULT_MAX_FRAMES = 200
+        private val OPTION_KEY_REGEX = Regex("^(?:#|\\*|[0-9]{1,2})$")
+        private val PIN_PHRASE_REGEX = Regex(
+            "\\b(?:pin(?:\\s+code)?|mm\\s+pin|password|passcode|secret(?:\\s+code)?|enter\\s+mm)\\b",
+            RegexOption.IGNORE_CASE,
+        )
     }
 }

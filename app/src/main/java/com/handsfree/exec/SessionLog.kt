@@ -45,7 +45,10 @@ data class SessionLogEntry(
 ) {
     fun formatLine(): String = buildString {
         append("[$timestampMs] flow=$flowId entry=$entryCode class=$screenClass")
-        if (matchedLabel != null) append(" option=\"$matchedLabel\"")
+        if (matchedLabel != null) {
+            val cleanLabel = matchedLabel.replace(Regex("\\s+"), " ").trim()
+            append(" option=\"$cleanLabel\"")
+        }
         if (typedKey != null) append(" key=${typedKey.value}")
         if (haltReason != null) append(" halt=$haltReason")
     }

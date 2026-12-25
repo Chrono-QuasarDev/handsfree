@@ -123,6 +123,22 @@ object CaptureState {
         return dump
     }
 
+    @Synchronized
+    fun recordUserInput(
+        rawInput: String,
+        isPasswordEvent: Boolean,
+        outputDir: File,
+        nowMs: Long = System.currentTimeMillis(),
+    ): CaptureDump? {
+        val dump = session.recordUserInput(rawInput, isPasswordEvent, nowMs) ?: return null
+        val target = activeFile ?: File(File(outputDir, "captures").apply { mkdirs() }, "capture_$nowMs.json")
+            .also { activeFile = it }
+        if (!writeFrozen) {
+            writeDumpAtomically(target, dump)
+        }
+        return dump
+    }
+
     private fun finishedState(prefix: String): CaptureUiState {
         val count = session.currentDump()?.effectiveFrames()?.size ?: 0
         val file = activeFile ?: _state.value.lastCaptureFile

@@ -1,0 +1,98 @@
+{
+  "id": "telecel-gh-buy-flexi-data",
+  "version": 1,
+  "networkMccMnc": "620-02",
+  "name": "Telecel Flexi Data",
+  "entry": "*700#",
+  "category": "data",
+  "verifiedAt": "2026-12-25",
+  "variables": {
+    "amount_ghs": {
+      "type": "amount_ghs",
+      "label": "Amount (GHS)",
+      "min": 0.02,
+      "max": 999.99,
+      "required": true
+    }
+  },
+  "startState": "root",
+  "states": [
+    {
+      "id": "root",
+      "matchText": [
+        "Telecel Data Bundles"
+      ],
+      "action": {
+        "type": "selectOption",
+        "synonyms": [
+          "Buy Data"
+        ],
+        "nextState": "step_1"
+      }
+    },
+    {
+      "id": "step_1",
+      "action": {
+        "type": "selectOption",
+        "synonyms": [
+          "Flexi"
+        ],
+        "nextState": "step_2"
+      }
+    },
+    {
+      "id": "step_2",
+      "matchText": [
+        "Enter amount GHs"
+      ],
+      "action": {
+        "type": "inputVar",
+        "varName": "amount_ghs",
+        "nextState": "step_3",
+        "marksFinancialCommit": true
+      },
+      "promptHint": "Enter amount GHs(0.02 - 999.99)"
+    },
+    {
+      "id": "step_3",
+      "matchText": [
+        "Select preferred bundle"
+      ],
+      "action": {
+        "type": "selectOption",
+        "synonyms": [
+          "1 day"
+        ],
+        "nextState": "step_4"
+      }
+    },
+    {
+      "id": "step_4",
+      "action": {
+        "type": "selectOption",
+        "synonyms": [
+          "Pay with Airtime"
+        ],
+        "nextState": "result",
+        "marksFinancialCommit": true
+      }
+    },
+    {
+      "id": "result",
+      "action": {
+        "type": "parseResult",
+        "patterns": {
+          "bundle": "purchased\\s+([0-9.]+\\s*[KMGT]?B)",
+          "amount": "@?\\s*GHs?\\s*([0-9.]+)",
+          "validity": "valid\\s+for\\s+([^.]+)"
+        }
+      }
+    }
+  ],
+  "guards": {
+    "maxHops": 3,
+    "stepTimeoutMs": 30000,
+    "globalTimeoutMs": 90000,
+    "noRetryOnFinancialCommit": true
+  }
+}

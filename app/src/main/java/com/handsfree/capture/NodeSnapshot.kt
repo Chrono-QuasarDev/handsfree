@@ -9,6 +9,8 @@ data class CaptureFrame(
     val lastElapsedMs: Long? = null,
     val nodeCount: Int,
     val root: NodeSnapshot,
+    val selectedOptionKey: String? = null,
+    val userInput: String? = null,
 )
 
 @Serializable
@@ -21,6 +23,7 @@ data class CaptureDump(
     val nodeCount: Int,
     val armWindowMs: Long = 60_000L,
     val truncated: Boolean = false,
+    val entryCode: String? = null,
     val root: NodeSnapshot,
     val frames: List<CaptureFrame>? = null,
 ) {

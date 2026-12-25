@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import com.handsfree.core.parse.ClassifiedScreen
 import com.handsfree.core.parse.ScreenClass
 import com.handsfree.core.parse.ScreenParser
@@ -14,10 +15,11 @@ class UssdExecutorService : AccessibilityService() {
 
     private var lastActionAtMs: Long = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var pendingStepRunnable: Runnable? = null
     private var pendingVerificationRunnable: Runnable? = null
 
     private val serviceDismissHandler: (ClassifiedScreen) -> Boolean = { screen ->
-        cancelPendingVerification()
+        cancelPendingActions()
         UssdNodeExecutor.cancelOnUserStop(screen) { rootInActiveWindow }
     }
 
@@ -27,20 +29,20 @@ class UssdExecutorService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        cancelPendingVerification()
+        cancelPendingActions()
         FlowCoordinator.registerDismissHandler(null)
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        cancelPendingVerification()
+        cancelPendingActions()
         FlowCoordinator.registerDismissHandler(null)
         super.onDestroy()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val runner = activeRunner ?: run {
-            cancelPendingVerification()
+            cancelPendingActions()
             return
         }
         val pkg = event?.packageName?.toString().orEmpty()
@@ -48,11 +50,14 @@ class UssdExecutorService : AccessibilityService() {
 
         FlowCoordinator.registerDismissHandler(serviceDismissHandler)
 
+        if (event?.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            return
+        }
+
         val now = System.currentTimeMillis()
-        if (pendingVerificationRunnable != null &&
+        if ((pendingVerificationRunnable != null || pendingStepRunnable != null) &&
             event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         ) {
-            // Let in-flight text verification finish without feeding intermediate EditText updates back.
             return
         }
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
@@ -61,17 +66,20 @@ class UssdExecutorService : AccessibilityService() {
             return
         }
 
-        val root = rootInActiveWindow ?: return
+        val root = activeDialogRoot(event) ?: run {
+            Log.d(TAG, "Ignoring event from $pkg: no active root")
+            return
+        }
         val parseNode = UssdNodeExecutor.toParseNode(root)
         val screen = ScreenParser.parse(parseNode, sourcePackage = pkg)
 
-        if (pendingVerificationRunnable != null) {
+        if (pendingVerificationRunnable != null || pendingStepRunnable != null) {
             val screenClass = screen.screenClass
             if ((screenClass is ScreenClass.Input && screenClass.isPassword) ||
                 screenClass == ScreenClass.Error
             ) {
                 // Immediately yield to PinGate / Error detection if the dialog changed mid-typing.
-                cancelPendingVerification()
+                cancelPendingActions()
             } else {
                 return
             }
@@ -81,10 +89,10 @@ class UssdExecutorService : AccessibilityService() {
 
         when (step) {
             is ExecutorStep.TypeKey,
-            is ExecutorStep.TypeText -> startTypingWithRetry(runner, screen, step, now)
+            is ExecutorStep.TypeText -> scheduleTypingStep(runner, screen, step, now)
             is ExecutorStep.PressSend -> {
                 lastActionAtMs = now
-                val result = UssdNodeExecutor.execute({ rootInActiveWindow }, step)
+                val result = UssdNodeExecutor.execute({ activeDialogRoot(null) }, step)
                 if (result is ExecutorStep.Halt) {
                     Log.w(TAG, "Node execution halted: ${result.reason}")
                     FlowCoordinator.onNodeHalt(screen, result.reason, now)
@@ -96,19 +104,53 @@ class UssdExecutorService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        cancelPendingVerification()
+        cancelPendingActions()
         FlowCoordinator.stop("Accessibility service interrupted", allowDismiss = false)
     }
 
+    private fun activeDialogRoot(event: AccessibilityEvent?): AccessibilityNodeInfo? {
+        rootInActiveWindow?.let { return it }
+        var node = event?.source ?: return null
+        var depth = 0
+        while (depth < 12) {
+            val parent = node.parent ?: break
+            node = parent
+            depth++
+        }
+        return node
+    }
+
+    private fun scheduleTypingStep(
+        runner: ActiveFlowRunner,
+        screen: ClassifiedScreen,
+        step: ExecutorStep,
+        plannedAtMs: Long,
+    ) {
+        cancelPendingActions()
+        val delayMs = stepDelayMs.coerceIn(0L, 5_000L)
+        if (delayMs == 0L) {
+            startTypingWithRetry(runner, screen, step, plannedAtMs)
+            return
+        }
+        lastActionAtMs = plannedAtMs
+        val delayed = Runnable {
+            pendingStepRunnable = null
+            if (activeRunner !== runner) return@Runnable
+            startTypingWithRetry(runner, screen, step, System.currentTimeMillis())
+        }
+        pendingStepRunnable = delayed
+        mainHandler.postDelayed(delayed, delayMs)
+    }
+
     private fun startTypingWithRetry(
-        runner: FlowRunner,
+        runner: ActiveFlowRunner,
         screen: ClassifiedScreen,
         step: ExecutorStep,
         actionTimeMs: Long,
     ) {
         cancelPendingVerification()
         val session = StepExecutor.beginTyping(step) ?: return
-        val driver = UssdNodeExecutor.driver { rootInActiveWindow }
+        val driver = UssdNodeExecutor.driver { activeDialogRoot(null) }
         lastActionAtMs = actionTimeMs
 
         when (val initial = session.start(driver)) {
@@ -145,6 +187,12 @@ class UssdExecutorService : AccessibilityService() {
         }
     }
 
+    private fun cancelPendingActions() {
+        pendingStepRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingStepRunnable = null
+        cancelPendingVerification()
+    }
+
     private fun cancelPendingVerification() {
         pendingVerificationRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingVerificationRunnable = null
@@ -157,6 +205,9 @@ class UssdExecutorService : AccessibilityService() {
         private val ALLOWED_PACKAGES = setOf("com.android.phone", "com.android.telephony")
 
         @Volatile
-        var activeRunner: FlowRunner? = null
+        var stepDelayMs: Long = 1_000L
+
+        @Volatile
+        var activeRunner: ActiveFlowRunner? = null
     }
 }

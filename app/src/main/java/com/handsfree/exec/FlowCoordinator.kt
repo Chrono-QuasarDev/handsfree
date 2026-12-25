@@ -1,5 +1,7 @@
 package com.handsfree.exec
 
+import com.handsfree.core.engine.FsmFlow
+import com.handsfree.core.engine.FsmFlowEngine
 import com.handsfree.core.engine.ParsedFlow
 import com.handsfree.core.parse.ClassifiedScreen
 import com.handsfree.core.parse.ScreenClass
@@ -12,10 +14,12 @@ data class FlowUiState(
     val isRunning: Boolean = false,
     val statusText: String = "Ready",
     val logLines: List<String> = emptyList(),
+    val lastResultText: String? = null,
+    val lastResultTimestampMs: Long? = null,
 )
 
 /**
- * Coordinates the single active [FlowRunner] session between the UI, dialer, and
+ * Coordinates the single active [ActiveFlowRunner] session between the UI, dialer, and
  * [UssdExecutorService]. Owns runner lifecycle so `activeRunner` is cleared on Done,
  * any Halt, user stop, or service interrupt, and dismisses the USSD dialog cleanly on
  * completion or explicit user stop (never on Error, PinGate, Unknown, or halts).
@@ -32,7 +36,7 @@ object FlowCoordinator {
 
     private data class DismissTarget(
         val screen: ClassifiedScreen,
-        val runner: FlowRunner,
+        val runner: ActiveFlowRunner,
         val generation: Long,
         val timestampMs: Long,
         val handler: (ClassifiedScreen) -> Boolean,
@@ -49,18 +53,7 @@ object FlowCoordinator {
         clock: () -> Long = { System.currentTimeMillis() },
         dialAction: (String) -> Boolean,
     ): Boolean {
-        if (UssdExecutorService.activeRunner != null) {
-            stop("Superseded by new flow", nowMs = nowMs, allowDismiss = true)
-        }
-
         val log = SessionLog()
-        log.recordEvent(
-            timestampMs = nowMs,
-            flowId = flow.id,
-            entryCode = flow.entry,
-            eventClass = "DIAL",
-            typedKey = LoggedKey.Dial,
-        )
         val engine = FlowLoader.createEngine(flow, clock = clock)
         val runner = FlowRunner(
             flowId = flow.id,
@@ -69,6 +62,55 @@ object FlowCoordinator {
             stabilityTracker = StabilityTracker(),
             sessionLog = log,
         )
+        return launchRunner(runner, flow.name, flow.entry, nowMs, dialAction)
+    }
+
+    fun startFsm(
+        flow: FsmFlow,
+        variables: Map<String, String> = emptyMap(),
+        entryOverride: String? = null,
+        nowMs: Long = System.currentTimeMillis(),
+        clock: () -> Long = { System.currentTimeMillis() },
+        dialAction: (String) -> Boolean,
+    ): Boolean {
+        val entry = entryOverride?.trim()?.takeIf { it.isNotEmpty() } ?: flow.entry
+        val engine = FsmFlowEngine(flow, variables = variables, clock = clock)
+        val preflightErrors = engine.preflightErrors()
+        if (preflightErrors.isNotEmpty()) {
+            val reason = preflightErrors.joinToString("; ") { it.reason }
+            _state.value = FlowUiState(isRunning = false, statusText = "Invalid input: $reason")
+            return false
+        }
+        val log = SessionLog()
+        val runner = FsmFlowRunner(
+            flowId = flow.id,
+            entryCode = entry,
+            engine = engine,
+            stabilityTracker = StabilityTracker(maxSessionMs = flow.guards.globalTimeoutMs),
+            sessionLog = log,
+        )
+        return launchRunner(runner, flow.name, entry, nowMs, dialAction)
+    }
+
+    private fun launchRunner(
+        runner: ActiveFlowRunner,
+        displayName: String,
+        entry: String,
+        nowMs: Long,
+        dialAction: (String) -> Boolean,
+    ): Boolean {
+        if (UssdExecutorService.activeRunner != null) {
+            stop("Superseded by new flow", nowMs = nowMs, allowDismiss = true)
+        }
+
+        val log = runner.sessionLog
+        log.recordEvent(
+            timestampMs = nowMs,
+            flowId = runner.flowId,
+            entryCode = entry,
+            eventClass = "DIAL",
+            typedKey = LoggedKey.Dial,
+        )
 
         synchronized(this) {
             sessionGeneration++
@@ -76,7 +118,7 @@ object FlowCoordinator {
             UssdExecutorService.activeRunner = runner
         }
 
-        val dialed = dialAction(flow.entry)
+        val dialed = dialAction(entry)
         if (!dialed) {
             synchronized(this) {
                 if (UssdExecutorService.activeRunner === runner) {
@@ -85,7 +127,7 @@ object FlowCoordinator {
                     lastScreen = null
                     _state.value = FlowUiState(
                         isRunning = false,
-                        statusText = "Failed to dial ${flow.entry} (check Phone permission)",
+                        statusText = "Failed to dial $entry (check Phone permission)",
                         logLines = log.entries.map { it.formatLine() },
                     )
                 }
@@ -97,7 +139,7 @@ object FlowCoordinator {
             if (UssdExecutorService.activeRunner === runner) {
                 _state.value = FlowUiState(
                     isRunning = true,
-                    statusText = "Running ${flow.name} (${flow.entry})…",
+                    statusText = "Running $displayName ($entry)…",
                     logLines = log.entries.map { it.formatLine() },
                 )
             }
@@ -114,16 +156,20 @@ object FlowCoordinator {
                 UssdExecutorService.activeRunner = null
                 lastScreen = null
                 val haltReason = runner.lastHaltReason
+                val doneText = runner.completionSummary?.let { "Done — $it" }
+                    ?: "Done — ${runner.flowId} completed"
                 _state.value = FlowUiState(
                     isRunning = false,
-                    statusText = if (haltReason == null) {
-                        "Done — ${runner.flowId} completed"
-                    } else {
-                        "Halted: $haltReason"
-                    },
+                    statusText = if (haltReason == null) doneText else "Halted: $haltReason",
                     logLines = runner.sessionLog.entries.map { it.formatLine() },
+                    lastResultText = if (haltReason == null) screen.title.ifBlank { screen.rawText } else null,
+                    lastResultTimestampMs = if (haltReason == null) nowMs else null,
                 )
-                val target = if (haltReason == null && StepExecutor.isDismissible(screen)) {
+                val target = if (
+                    haltReason == null &&
+                    runner.autoDismissResult &&
+                    StepExecutor.isDismissible(screen)
+                ) {
                     dismissHandler?.let { DismissTarget(screen, runner, sessionGeneration, nowMs, it) }
                 } else {
                     null

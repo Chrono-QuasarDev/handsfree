@@ -53,6 +53,7 @@ object ScreenParser {
 
         val screenClass = classify(
             rawText = rawText,
+            title = extracted.title,
             state = state,
             options = extracted.options,
         )
@@ -70,13 +71,14 @@ object ScreenParser {
 
     private fun classify(
         rawText: String,
+        title: String,
         state: TreeSummary,
         options: List<ParsedOption>,
     ): ScreenClass {
         if (state.hasPassword) return ScreenClass.Input(isPassword = true)
 
         val lower = rawText.lowercase()
-        if (FAILURE_PHRASES.any { lower.contains(it) } || SENSITIVE_PROMPT_REGEX.containsMatchIn(rawText)) {
+        if (FAILURE_PHRASES.any { lower.contains(it) } || SENSITIVE_PROMPT_REGEX.containsMatchIn(title)) {
             return ScreenClass.Error
         }
 
