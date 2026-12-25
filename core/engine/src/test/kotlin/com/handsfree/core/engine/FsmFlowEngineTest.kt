@@ -77,7 +77,7 @@ class FsmFlowEngineTest {
             "com.android.phone",
             "Telecel Data Bundles",
             listOf(Option(1, "Buy Data"), Option(8, "Borrow Credit")),
-            InputField(false),
+            InputField(false, null),
         )
         assertEquals(FsmResult.TapOption("root", "Buy Data", 1), engine.onScreen(root))
 
@@ -86,7 +86,7 @@ class FsmFlowEngineTest {
             "com.android.phone",
             "",
             listOf(Option(1, "Flexi"), Option(10, "Boss Plan"), Option(0, "Back")),
-            InputField(false),
+            InputField(false, null),
         )
         assertEquals(FsmResult.TapOption("category", "Flexi", 1), engine.onScreen(category))
 
@@ -95,7 +95,7 @@ class FsmFlowEngineTest {
             "com.android.phone",
             "Enter amount GHs(0.02 - 999.99)",
             listOf(Option(0, "Back")),
-            InputField(false),
+            InputField(false, null),
         )
         assertEquals(FsmResult.TypeText("amount", "0.1"), engine.onScreen(amount))
 
@@ -104,7 +104,7 @@ class FsmFlowEngineTest {
             "com.android.phone",
             "Select preferred bundle",
             listOf(Option(1, "6 MB - 1 day"), Option(2, "4 MB - No expiry"), Option(0, "Back")),
-            InputField(false),
+            InputField(false, null),
         )
         assertEquals(FsmResult.TapOption("bundle", "6 MB - 1 day", 1), engine.onScreen(bundle))
 
@@ -113,7 +113,7 @@ class FsmFlowEngineTest {
             "com.android.phone",
             "GHS0.1 gives you 6 MB valid for 1 day",
             listOf(Option(1, "Pay with Airtime"), Option(2, "Pay with Telecel Cash"), Option(0, "Back")),
-            InputField(false),
+            InputField(false, null),
         )
         assertEquals(FsmResult.TapOption("payment", "Pay with Airtime", 1), engine.onScreen(payment))
 
@@ -153,7 +153,7 @@ class FsmFlowEngineTest {
             "com.android.phone",
             "Bundle Portal",
             listOf(Option(1, "Data Bundle"), Option(null, "More")),
-            InputField(false),
+            InputField(false, null),
         )
         assertEquals(FsmResult.TapOption("p1", "More", null), engine.onScreen(page1))
 
@@ -161,7 +161,7 @@ class FsmFlowEngineTest {
             "com.android.phone",
             "Bundle Portal",
             listOf(Option(6, "Check Bundle Balance"), Option(0, "Back")),
-            InputField(false),
+            InputField(false, null),
         )
         assertEquals(FsmResult.TapOption("p1", "Check Bundle Balance", 6), engine.onScreen(page2))
 
@@ -169,7 +169,7 @@ class FsmFlowEngineTest {
             "com.android.phone",
             "Enter your MoMo PIN",
             emptyList(),
-            InputField(false),
+            InputField(false, null),
         )
         assertTrue(engine.onScreen(pinScreen) is FsmResult.StopForPin)
     }
@@ -219,11 +219,11 @@ class FsmFlowEngineTest {
 
         var now = 0L
         val engine = FsmFlowEngine(flow, variables = mapOf("amount_ghs" to "2"), clock = { now })
-        engine.onScreen(UssdScreen("com.android.phone", "Telecel Data Bundles", listOf(Option(1, "Buy Data")), InputField(false)))
-        engine.onScreen(UssdScreen("com.android.phone", "", listOf(Option(1, "Flexi")), InputField(false)))
+        engine.onScreen(UssdScreen("com.android.phone", "Telecel Data Bundles", listOf(Option(1, "Buy Data")), InputField(false, null)))
+        engine.onScreen(UssdScreen("com.android.phone", "", listOf(Option(1, "Flexi")), InputField(false, null)))
         assertEquals(
             FsmResult.TypeText("amount", "2"),
-            engine.onScreen(UssdScreen("com.android.phone", "Enter amount", emptyList(), InputField(false))),
+            engine.onScreen(UssdScreen("com.android.phone", "Enter amount", emptyList(), InputField(false, null))),
         )
         now = 10_000L
         val paused = engine.onScreen(UssdScreen("com.android.phone", "Select preferred bundle", emptyList()))
@@ -287,14 +287,14 @@ class FsmFlowEngineTest {
         assertTrue(engine.onScreen(UssdScreen("com.android.phone", "No field", emptyList())) is FsmResult.PausedForGuide)
         assertEquals(
             FsmResult.TypeText("ask", "1"),
-            engine.onScreen(UssdScreen("com.android.phone", "Amount", emptyList(), InputField(false))),
+            engine.onScreen(UssdScreen("com.android.phone", "Amount", emptyList(), InputField(false, null))),
         )
         assertTrue(engine.onScreen(UssdScreen("com.android.phone", "Menu", listOf(Option(1, "Other")))) is FsmResult.PausedForGuide)
         assertEquals(
             FsmResult.TapOption("pay", "Pay", 1),
             engine.onScreen(UssdScreen("com.android.phone", "Pay", listOf(Option(1, "Pay")))),
         )
-        val blocked = engine.onScreen(UssdScreen("com.android.phone", "Amount", emptyList(), InputField(false)))
+        val blocked = engine.onScreen(UssdScreen("com.android.phone", "Amount", emptyList(), InputField(false, null)))
         assertTrue(blocked is FsmResult.PausedForGuide && blocked.reason.contains("Refusing retry"))
     }
 }
