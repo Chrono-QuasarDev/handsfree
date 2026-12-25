@@ -15,51 +15,85 @@ class AndroidNodeDriver(
     private val rootProvider: () -> AccessibilityNodeInfo?,
 ) : NodeDriver {
 
+    private fun freshRoot(): AccessibilityNodeInfo? =
+        rootProvider()?.also { it.refresh() }
+
     override fun isPasswordField(): Boolean {
-        val root = rootProvider() ?: return true
+        val root = freshRoot() ?: return true
         val input = findEditable(root) ?: return false
+        input.refresh()
         return input.isPassword
     }
 
     override fun setText(value: String): Boolean {
-        val root = rootProvider() ?: return false
+        val root = freshRoot() ?: return false
         val input = findEditable(root) ?: return false
+        input.refresh()
         if (input.isPassword) return false
+
+        // Samsung OneUI USSD dialogs may leave the EditText unfocused until explicitly focused/clicked.
+        if (!input.isFocused) {
+            input.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            input.refresh()
+            if (input.isPassword) return false
+            if (!input.isFocused && input.isClickable) {
+                input.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                input.refresh()
+                if (input.isPassword) return false
+            }
+        }
+
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
         }
-        return input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        val setOk = input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        input.refresh()
+        return setOk
     }
 
     override fun readText(): String? {
-        val root = rootProvider() ?: return null
+        val root = freshRoot() ?: return null
         val input = findEditable(root) ?: return null
+        input.refresh()
         if (input.isPassword) return null
         return input.text?.toString()
     }
 
     override fun clickSend(): Boolean {
-        val root = rootProvider() ?: return false
+        val root = freshRoot() ?: return false
         return clickButton(root, "Send")
     }
 
     override fun clickCancel(): Boolean {
-        val root = rootProvider() ?: return false
+        val root = freshRoot() ?: return false
         return clickButton(root, "Cancel")
     }
 
     override fun clickOk(): Boolean {
-        val root = rootProvider() ?: return false
+        val root = freshRoot() ?: return false
         return clickButton(root, "OK")
     }
 
-    private fun findEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (node.isEditable || node.className?.toString()?.contains("EditText", ignoreCase = true) == true) {
+    override fun diagnosticSummary(): String {
+        val root = freshRoot() ?: return "root=null"
+        val input = findEditable(root) ?: return "input=null"
+        input.refresh()
+        if (input.isPassword) return "input=password"
+        val supportsSetText = input.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
+        return "len=${input.text?.length ?: "null"},focused=${input.isFocused},editable=${input.isEditable},setTextAction=$supportsSetText"
+    }
+
+    private fun findEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? =
+        findEditable(node, requireVisible = true) ?: findEditable(node, requireVisible = false)
+
+    private fun findEditable(node: AccessibilityNodeInfo, requireVisible: Boolean): AccessibilityNodeInfo? {
+        val matchesType = node.isEditable || node.className?.toString()?.contains("EditText", ignoreCase = true) == true
+        if (matchesType && (!requireVisible || node.isVisibleToUser)) {
             return node
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            findEditable(child)?.let { return it }
+            findEditable(child, requireVisible)?.let { return it }
         }
         return null
     }
@@ -83,6 +117,9 @@ object UssdNodeExecutor {
 
     fun execute(rootProvider: () -> AccessibilityNodeInfo?, step: ExecutorStep): ExecutorStep =
         StepExecutor.execute(step, AndroidNodeDriver(rootProvider))
+
+    fun driver(rootProvider: () -> AccessibilityNodeInfo?): NodeDriver =
+        AndroidNodeDriver(rootProvider)
 
     /**
      * Dismisses the currently visible USSD dialog on completion or explicit user stop.

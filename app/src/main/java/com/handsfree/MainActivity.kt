@@ -1,9 +1,12 @@
 package com.handsfree
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -24,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -35,11 +39,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.handsfree.capture.CaptureState
 import com.handsfree.core.engine.FlowParseResult
 import com.handsfree.exec.FlowCoordinator
 import com.handsfree.exec.FlowLoader
 import com.handsfree.exec.UssdDialer
+import com.handsfree.exec.UssdExecutorService
 import java.io.File
 import kotlinx.coroutines.delay
 
@@ -50,6 +57,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val captureState by CaptureState.state.collectAsState()
             val runnerState by FlowCoordinator.state.collectAsState()
+            var automationEnabled by remember { mutableStateOf(isAutomationServiceEnabled()) }
             var hasCallPermission by remember {
                 mutableStateOf(
                     ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) ==
@@ -58,6 +66,20 @@ class MainActivity : ComponentActivity() {
             }
             var showCallRationale by remember { mutableStateOf(false) }
             var startAfterGrant by remember { mutableStateOf(false) }
+
+            DisposableEffect(lifecycle) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        automationEnabled = isAutomationServiceEnabled()
+                        hasCallPermission = ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.CALL_PHONE,
+                        ) == PackageManager.PERMISSION_GRANTED
+                    }
+                }
+                lifecycle.addObserver(observer)
+                onDispose { lifecycle.removeObserver(observer) }
+            }
 
             fun launchDataBalanceFlow() {
                 when (val result = FlowLoader.loadFromAssets(this@MainActivity)) {
@@ -100,6 +122,23 @@ class MainActivity : ComponentActivity() {
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(text = "Project Handsfree", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            text = if (automationEnabled) {
+                                "Automation service: ON"
+                            } else {
+                                "Automation service: OFF"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (!automationEnabled) {
+                            OutlinedButton(
+                                onClick = {
+                                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                },
+                            ) {
+                                Text(text = "Open Accessibility settings")
+                            }
+                        }
                         Text(text = runnerState.statusText)
 
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -186,6 +225,15 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    private fun isAutomationServiceEnabled(): Boolean {
+        val am = getSystemService(ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
+        val enabled = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+        return enabled.any { info ->
+            val svc = info.resolveInfo?.serviceInfo
+            svc?.packageName == packageName && svc.name == UssdExecutorService::class.java.name
         }
     }
 

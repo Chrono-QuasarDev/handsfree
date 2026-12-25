@@ -283,4 +283,114 @@ class ActionPlannerTest {
         assertEquals(0, livePinDriver.cancelClicks)
         assertEquals(0, livePinDriver.okClicks)
     }
+
+    @Test
+    fun `TypingSession tolerates transient null readbacks and retries setText cleanly before pressing Send`() {
+        var readCalls = 0
+        var setCalls = 0
+        var sendClicks = 0
+        val delayedCacheDriver = object : NodeDriver {
+            override fun isPasswordField() = false
+            override fun setText(value: String): Boolean {
+                setCalls++
+                return true
+            }
+            override fun readText(): String? {
+                readCalls++
+                return if (readCalls >= 3) "#" else null
+            }
+            override fun clickSend(): Boolean {
+                sendClicks++
+                return true
+            }
+            override fun clickCancel() = false
+            override fun clickOk() = false
+        }
+
+        val session = StepExecutor.beginTyping(ExecutorStep.TypeKey("#"))!!
+        assertEquals(StepProgress.PendingVerification, session.start(delayedCacheDriver))
+        assertEquals(0, sendClicks)
+        assertEquals(StepProgress.PendingVerification, session.pollNext(delayedCacheDriver))
+        assertEquals(0, sendClicks)
+        assertEquals(StepProgress.Done(ExecutorStep.PressSend), session.pollNext(delayedCacheDriver))
+        assertEquals(1, sendClicks)
+        assertEquals(1, setCalls)
+
+        // Initial keystroke dropped -> attempt 3 retries setText and succeeds.
+        var retryText: String? = null
+        var retrySetCalls = 0
+        var retrySends = 0
+        val retryDriver = object : NodeDriver {
+            override fun isPasswordField() = false
+            override fun setText(value: String): Boolean {
+                retrySetCalls++
+                if (retrySetCalls >= 2) retryText = value
+                return true
+            }
+            override fun readText(): String? = retryText
+            override fun clickSend(): Boolean {
+                retrySends++
+                return true
+            }
+            override fun clickCancel() = false
+            override fun clickOk() = false
+        }
+        val retrySession = StepExecutor.beginTyping(ExecutorStep.TypeKey("#"))!!
+        assertEquals(StepProgress.PendingVerification, retrySession.start(retryDriver))
+        assertEquals(StepProgress.PendingVerification, retrySession.pollNext(retryDriver))
+        assertEquals(StepProgress.Done(ExecutorStep.PressSend), retrySession.pollNext(retryDriver))
+        assertEquals(2, retrySetCalls)
+        assertEquals(1, retrySends)
+    }
+
+    @Test
+    fun `TypingSession halts with safe diagnostics on persistent mismatch and halts PinGate immediately if password appears`() {
+        var sendClicks = 0
+        val stuckDriver = object : NodeDriver {
+            override fun isPasswordField() = false
+            override fun setText(value: String) = true
+            override fun readText(): String? = null
+            override fun clickSend(): Boolean {
+                sendClicks++
+                return true
+            }
+            override fun clickCancel() = false
+            override fun clickOk() = false
+            override fun diagnosticSummary() = "len=null,focused=true,editable=true,setTextAction=true"
+        }
+        val session = StepExecutor.beginTyping(ExecutorStep.TypeText("0244987654"))!!
+        var progress = session.start(stuckDriver)
+        while (progress is StepProgress.PendingVerification) {
+            progress = session.pollNext(stuckDriver)
+        }
+        assertTrue(progress is StepProgress.Done)
+        val halt = (progress as StepProgress.Done).step as ExecutorStep.Halt
+        assertTrue(halt.reason.contains("len=null,focused=true"))
+        assertFalse(halt.reason.contains("0244987654"))
+        assertEquals(0, sendClicks)
+
+        // Transitioning to a password field during verification must immediately halt PinGate.
+        var pw = false
+        var setCalls = 0
+        val pinRaceDriver = object : NodeDriver {
+            override fun isPasswordField() = pw
+            override fun setText(value: String): Boolean {
+                setCalls++
+                return true
+            }
+            override fun readText(): String? = null
+            override fun clickSend(): Boolean {
+                sendClicks++
+                return true
+            }
+            override fun clickCancel() = false
+            override fun clickOk() = false
+        }
+        val pinSession = StepExecutor.beginTyping(ExecutorStep.TypeKey("#"))!!
+        assertEquals(StepProgress.PendingVerification, pinSession.start(pinRaceDriver))
+        pw = true
+        assertEquals(StepProgress.Done(ExecutorStep.Halt("PinGate")), pinSession.pollNext(pinRaceDriver))
+        assertEquals(0, sendClicks)
+        assertEquals(1, setCalls)
+    }
 }
