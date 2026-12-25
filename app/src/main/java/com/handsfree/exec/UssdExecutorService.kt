@@ -78,6 +78,7 @@ class UssdExecutorService : AccessibilityService() {
             if ((screenClass is ScreenClass.Input && screenClass.isPassword) ||
                 screenClass == ScreenClass.Error
             ) {
+                // Immediately yield to PinGate / Error detection if the dialog changed mid-typing.
                 cancelPendingActions()
             } else {
                 return
@@ -160,13 +161,15 @@ class UssdExecutorService : AccessibilityService() {
                         if (pendingVerificationRunnable !== this || activeRunner !== runner) {
                             return
                         }
-                        when (val progress = session.pollNext(driver)) {
+                        when (val next = session.pollNext(driver)) {
                             is StepProgress.PendingVerification -> {
                                 mainHandler.postDelayed(this, VERIFY_POLL_INTERVAL_MS)
                             }
                             is StepProgress.Done -> {
                                 pendingVerificationRunnable = null
-                                finishTypingStep(screen, progress.step, System.currentTimeMillis())
+                                val now = System.currentTimeMillis()
+                                lastActionAtMs = now
+                                finishTypingStep(screen, next.step, now)
                             }
                         }
                     }
@@ -177,10 +180,10 @@ class UssdExecutorService : AccessibilityService() {
         }
     }
 
-    private fun finishTypingStep(screen: ClassifiedScreen, result: ExecutorStep, nowMs: Long) {
+    private fun finishTypingStep(screen: ClassifiedScreen, result: ExecutorStep, timestampMs: Long) {
         if (result is ExecutorStep.Halt) {
             Log.w(TAG, "Node execution halted: ${result.reason}")
-            FlowCoordinator.onNodeHalt(screen, result.reason, nowMs)
+            FlowCoordinator.onNodeHalt(screen, result.reason, timestampMs)
         }
     }
 

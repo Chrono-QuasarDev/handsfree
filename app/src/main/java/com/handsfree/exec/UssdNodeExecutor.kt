@@ -8,88 +8,92 @@ import com.handsfree.core.parse.ScreenParser
 
 /**
  * Live Android [NodeDriver] backed by [rootProvider].
- * Re-acquires the active window root between SET_TEXT, read-back verification, and clicking Send
- * so re-rendered USSD dialogs never fail on stale node handles.
+ * Re-acquires and refreshes the active window root between SET_TEXT, read-back verification,
+ * and clicking Send so re-rendered USSD dialogs never fail on stale node handles.
  */
 class AndroidNodeDriver(
     private val rootProvider: () -> AccessibilityNodeInfo?,
 ) : NodeDriver {
 
-    private var lastSetTextResult: Boolean? = null
+    private fun freshRoot(): AccessibilityNodeInfo? =
+        rootProvider()?.also { it.refresh() }
 
     override fun isPasswordField(): Boolean {
-        val root = rootProvider() ?: return true
-        root.refresh()
+        val root = freshRoot() ?: return true
         val input = findEditable(root) ?: return false
         input.refresh()
         return input.isPassword
     }
 
     override fun setText(value: String): Boolean {
-        val root = rootProvider() ?: return false
-        root.refresh()
+        val root = freshRoot() ?: return false
         val input = findEditable(root) ?: return false
         input.refresh()
         if (input.isPassword) return false
+
+        // Samsung OneUI USSD dialogs may leave the EditText unfocused until explicitly focused/clicked.
         if (!input.isFocused) {
             input.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             input.refresh()
-            if (!input.isFocused && !input.isPassword) {
+            if (input.isPassword) return false
+            if (!input.isFocused && input.isClickable) {
                 input.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                 input.refresh()
+                if (input.isPassword) return false
             }
         }
+
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
         }
-        return input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args).also {
-            lastSetTextResult = it
-        }
+        val setOk = input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        input.refresh()
+        return setOk
     }
 
     override fun readText(): String? {
-        val root = rootProvider() ?: return null
-        root.refresh()
+        val root = freshRoot() ?: return null
         val input = findEditable(root) ?: return null
         input.refresh()
         if (input.isPassword) return null
         return input.text?.toString()
     }
 
-    override fun diagnosticSummary(): String {
-        val root = rootProvider() ?: return "root=null"
-        root.refresh()
-        val input = findEditable(root) ?: return "edit=null"
-        input.refresh()
-        val len = if (input.isPassword) -1 else (input.text?.length ?: -1)
-        return "len=$len,focused=${input.isFocused},editable=${input.isEditable},setText=$lastSetTextResult"
-    }
-
     override fun clickSend(): Boolean {
-        val root = rootProvider() ?: return false
-        root.refresh()
+        val root = freshRoot() ?: return false
         return clickButton(root, "Send")
     }
 
     override fun clickCancel(): Boolean {
-        val root = rootProvider() ?: return false
-        root.refresh()
+        val root = freshRoot() ?: return false
         return clickButton(root, "Cancel")
     }
 
     override fun clickOk(): Boolean {
-        val root = rootProvider() ?: return false
-        root.refresh()
+        val root = freshRoot() ?: return false
         return clickButton(root, "OK")
     }
 
-    private fun findEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (node.isEditable || node.className?.toString()?.contains("EditText", ignoreCase = true) == true) {
+    override fun diagnosticSummary(): String {
+        val root = freshRoot() ?: return "root=null"
+        val input = findEditable(root) ?: return "input=null"
+        input.refresh()
+        if (input.isPassword) return "input=password"
+        val supportsSetText = input.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
+        return "len=${input.text?.length ?: "null"},focused=${input.isFocused},editable=${input.isEditable},setTextAction=$supportsSetText"
+    }
+
+    private fun findEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? =
+        findEditable(node, requireVisible = true) ?: findEditable(node, requireVisible = false)
+
+    private fun findEditable(node: AccessibilityNodeInfo, requireVisible: Boolean): AccessibilityNodeInfo? {
+        val matchesType = node.isEditable || node.className?.toString()?.contains("EditText", ignoreCase = true) == true
+        if (matchesType && (!requireVisible || node.isVisibleToUser)) {
             return node
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            findEditable(child)?.let { return it }
+            findEditable(child, requireVisible)?.let { return it }
         }
         return null
     }
@@ -111,11 +115,11 @@ class AndroidNodeDriver(
 
 object UssdNodeExecutor {
 
-    fun driver(rootProvider: () -> AccessibilityNodeInfo?): NodeDriver =
-        AndroidNodeDriver(rootProvider)
-
     fun execute(rootProvider: () -> AccessibilityNodeInfo?, step: ExecutorStep): ExecutorStep =
         StepExecutor.execute(step, AndroidNodeDriver(rootProvider))
+
+    fun driver(rootProvider: () -> AccessibilityNodeInfo?): NodeDriver =
+        AndroidNodeDriver(rootProvider)
 
     /**
      * Dismisses the currently visible USSD dialog on completion or explicit user stop.

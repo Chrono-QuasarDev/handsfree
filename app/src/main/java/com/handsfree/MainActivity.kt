@@ -113,6 +113,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            DisposableEffect(lifecycle) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        automationEnabled = isAutomationServiceEnabled()
+                        hasCallPermission = ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.CALL_PHONE,
+                        ) == PackageManager.PERMISSION_GRANTED
+                    }
+                }
+                lifecycle.addObserver(observer)
+                onDispose { lifecycle.removeObserver(observer) }
+            }
+
             fun launchDataBalanceFlow() {
                 when (val result = FlowLoader.loadFromAssets(this@MainActivity)) {
                     is FlowParseResult.Failure -> {

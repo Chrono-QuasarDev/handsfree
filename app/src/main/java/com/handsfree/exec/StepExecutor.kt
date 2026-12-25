@@ -25,6 +25,9 @@ sealed interface StepProgress {
  */
 object StepExecutor {
 
+    private const val MAX_VERIFY_ATTEMPTS = 6
+    private const val RETRY_SET_TEXT_AT_ATTEMPT = 3
+
     fun execute(step: ExecutorStep, driver: NodeDriver): ExecutorStep = when (step) {
         is ExecutorStep.TypeKey -> typeVerifyAndSendImmediate(step.key, driver)
         is ExecutorStep.TypeText -> typeVerifyAndSendImmediate(step.value, driver)
@@ -39,8 +42,8 @@ object StepExecutor {
 
     fun beginTyping(
         step: ExecutorStep,
-        maxAttempts: Int = TypingSession.DEFAULT_MAX_ATTEMPTS,
-        retrySetTextAttempt: Int = TypingSession.DEFAULT_RETRY_SET_TEXT_ATTEMPT,
+        maxAttempts: Int = MAX_VERIFY_ATTEMPTS,
+        retrySetTextAttempt: Int = RETRY_SET_TEXT_AT_ATTEMPT,
     ): TypingSession? = when (step) {
         is ExecutorStep.TypeKey -> TypingSession(step.key, maxAttempts, retrySetTextAttempt)
         is ExecutorStep.TypeText -> TypingSession(step.value, maxAttempts, retrySetTextAttempt)
@@ -51,11 +54,11 @@ object StepExecutor {
 
     class TypingSession(
         private val targetValue: String,
-        private val maxAttempts: Int = DEFAULT_MAX_ATTEMPTS,
-        private val retrySetTextAttempt: Int = DEFAULT_RETRY_SET_TEXT_ATTEMPT,
+        private val maxAttempts: Int = MAX_VERIFY_ATTEMPTS,
+        private val retrySetTextAttempt: Int = RETRY_SET_TEXT_AT_ATTEMPT,
     ) {
-        private var attempts = 0
-        private var finished = false
+        private var attempts: Int = 0
+        private var finished: Boolean = false
 
         fun start(driver: NodeDriver): StepProgress {
             if (finished) return StepProgress.Done(ExecutorStep.NoOp)
@@ -104,11 +107,6 @@ object StepExecutor {
                 return StepProgress.Done(ExecutorStep.Halt(mismatchReason(driver)))
             }
             return StepProgress.PendingVerification
-        }
-
-        companion object {
-            const val DEFAULT_MAX_ATTEMPTS = 8
-            const val DEFAULT_RETRY_SET_TEXT_ATTEMPT = 3
         }
     }
 
