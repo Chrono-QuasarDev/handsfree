@@ -21,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +38,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.handsfree.capture.CaptureState
 import com.handsfree.core.engine.FlowParseResult
+import com.handsfree.core.engine.FsmParseResult
+import com.handsfree.core.parse.CaptureJson
+import com.handsfree.core.parse.CaptureToFlowGenerator
 import com.handsfree.exec.FlowCoordinator
 import com.handsfree.exec.FlowLoader
 import com.handsfree.exec.UssdDialer
@@ -57,7 +61,29 @@ class MainActivity : ComponentActivity() {
                 )
             }
             var showCallRationale by remember { mutableStateOf(false) }
-            var startAfterGrant by remember { mutableStateOf(false) }
+            var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+            var showTelecelReview by remember { mutableStateOf(false) }
+            var telecelEntry by remember { mutableStateOf("*700#") }
+            var telecelAmount by remember { mutableStateOf("0.1") }
+            var generatedSummary by remember { mutableStateOf<String?>(null) }
+
+            fun launchTelecelFlexiFlow(entryCode: String, amountGhs: String) {
+                when (val result = FlowLoader.loadFsmFromAssets(this@MainActivity)) {
+                    is FsmParseResult.Failure -> {
+                        val reason = result.errors.joinToString("; ") { "${it.path}: ${it.reason}" }
+                        FlowCoordinator.stop("Flow load error: $reason", allowDismiss = false)
+                    }
+                    is FsmParseResult.Success -> {
+                        FlowCoordinator.startFsm(
+                            flow = result.flow,
+                            variables = mapOf("amount_ghs" to amountGhs.trim()),
+                            entryOverride = entryCode.trim(),
+                        ) { entry ->
+                            UssdDialer().dial(this@MainActivity, entry)
+                        }
+                    }
+                }
+            }
 
             fun launchDataBalanceFlow() {
                 when (val result = FlowLoader.loadFromAssets(this@MainActivity)) {
@@ -73,13 +99,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            fun runWithCallPermission(action: () -> Unit) {
+                if (hasCallPermission) {
+                    action()
+                } else {
+                    pendingAction = action
+                    showCallRationale = true
+                }
+            }
+
             val callPermissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission()
             ) { granted ->
                 hasCallPermission = granted
-                if (granted && startAfterGrant) {
-                    startAfterGrant = false
-                    launchDataBalanceFlow()
+                val action = pendingAction
+                pendingAction = null
+                if (granted && action != null) {
+                    action()
                 }
             }
 
@@ -102,19 +138,20 @@ class MainActivity : ComponentActivity() {
                         Text(text = "Project Handsfree", style = MaterialTheme.typography.headlineSmall)
                         Text(text = runnerState.statusText)
 
+                        Button(
+                            enabled = !runnerState.isRunning,
+                            onClick = { showTelecelReview = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(text = "Telecel Flexi Data ($telecelEntry)")
+                        }
+
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(
+                            OutlinedButton(
                                 enabled = !runnerState.isRunning,
-                                onClick = {
-                                    if (hasCallPermission) {
-                                        launchDataBalanceFlow()
-                                    } else {
-                                        startAfterGrant = true
-                                        showCallRationale = true
-                                    }
-                                },
+                                onClick = { runWithCallPermission { launchDataBalanceFlow() } },
                             ) {
-                                Text(text = "Check data balance (*138#)")
+                                Text(text = "MTN data balance (*138#)")
                             }
 
                             if (runnerState.isRunning) {
@@ -149,19 +186,77 @@ class MainActivity : ComponentActivity() {
                             OutlinedButton(onClick = { shareCapture(file) }) {
                                 Text(text = "Share last capture")
                             }
+                            OutlinedButton(onClick = {
+                                generatedSummary = generateAndShareFlow(file)
+                            }) {
+                                Text(text = "Generate FSM flow from capture")
+                            }
+                        }
+                        generatedSummary?.let { msg ->
+                            Text(text = msg, style = MaterialTheme.typography.bodySmall)
                         }
                     }
+                }
+
+                if (showTelecelReview) {
+                    val amountValue = telecelAmount.trim().toDoubleOrNull()
+                    val amountValid = amountValue != null && amountValue in 0.02..999.99
+                    val entryValid = telecelEntry.trim().matches(Regex("^[*#][0-9*#]{1,23}#$"))
+                    AlertDialog(
+                        onDismissRequest = { showTelecelReview = false },
+                        title = { Text("Telecel Flexi Data") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Independent utility — not affiliated with Telecel Ghana. Payment source: Airtime (completes without a PIN prompt).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                OutlinedTextField(
+                                    value = telecelEntry,
+                                    onValueChange = { telecelEntry = it },
+                                    label = { Text("USSD dial code") },
+                                    singleLine = true,
+                                    isError = !entryValid,
+                                )
+                                OutlinedTextField(
+                                    value = telecelAmount,
+                                    onValueChange = { telecelAmount = it },
+                                    label = { Text("Amount GHS (0.02 - 999.99)") },
+                                    singleLine = true,
+                                    isError = !amountValid,
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = entryValid && amountValid,
+                                onClick = {
+                                    showTelecelReview = false
+                                    val entry = telecelEntry.trim()
+                                    val amount = telecelAmount.trim()
+                                    runWithCallPermission { launchTelecelFlexiFlow(entry, amount) }
+                                },
+                            ) {
+                                Text("Dial & Run")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showTelecelReview = false }) {
+                                Text("Cancel")
+                            }
+                        },
+                    )
                 }
 
                 if (showCallRationale) {
                     AlertDialog(
                         onDismissRequest = {
                             showCallRationale = false
-                            startAfterGrant = false
+                            pendingAction = null
                         },
                         title = { Text("Phone Call Permission") },
                         text = {
-                            Text("Handsfree needs Phone permission to dial USSD codes (such as *138#) on your behalf.")
+                            Text("Handsfree needs Phone permission to dial USSD codes (such as *700# or *138#) on your behalf.")
                         },
                         confirmButton = {
                             TextButton(
@@ -177,7 +272,7 @@ class MainActivity : ComponentActivity() {
                             TextButton(
                                 onClick = {
                                     showCallRationale = false
-                                    startAfterGrant = false
+                                    pendingAction = null
                                 }
                             ) {
                                 Text("Cancel")
@@ -187,6 +282,29 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun generateAndShareFlow(captureFile: File): String = try {
+        val dump = CaptureJson.decode(captureFile.readText(Charsets.UTF_8))
+        val draft = CaptureToFlowGenerator.generate(dump)
+        val flowsDir = File(filesDir, "captures").apply { mkdirs() }
+        val outFile = File(flowsDir, captureFile.nameWithoutExtension + ".fsm.json")
+        outFile.writeText(draft.json, Charsets.UTF_8)
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, "Share generated FSM flow"))
+        val unresolved = if (draft.unresolvedMenuStates.isEmpty()) {
+            "all choices resolved"
+        } else {
+            "review states: ${draft.unresolvedMenuStates.joinToString(", ")}"
+        }
+        "Generated ${draft.stateCount} states (${draft.networkMccMnc}) — $unresolved"
+    } catch (e: Exception) {
+        "Failed to generate flow: ${e.message ?: "unknown error"}"
     }
 
     private fun shareSessionLog(lines: List<String>) {

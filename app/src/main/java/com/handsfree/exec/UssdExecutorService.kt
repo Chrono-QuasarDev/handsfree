@@ -78,6 +78,6 @@ class UssdExecutorService : AccessibilityService() {
         private val ALLOWED_PACKAGES = setOf("com.android.phone", "com.android.telephony")
 
         @Volatile
-        var activeRunner: FlowRunner? = null
+        var activeRunner: ActiveFlowRunner? = null
     }
 }

@@ -23,8 +23,18 @@ class AndroidNodeDriver(
 
     override fun setText(value: String): Boolean {
         val root = rootProvider() ?: return false
+        root.refresh()
         val input = findEditable(root) ?: return false
+        input.refresh()
         if (input.isPassword) return false
+        if (!input.isFocused) {
+            input.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            input.refresh()
+            if (!input.isFocused && !input.isPassword) {
+                input.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                input.refresh()
+            }
+        }
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
         }
@@ -33,7 +43,9 @@ class AndroidNodeDriver(
 
     override fun readText(): String? {
         val root = rootProvider() ?: return null
+        root.refresh()
         val input = findEditable(root) ?: return null
+        input.refresh()
         if (input.isPassword) return null
         return input.text?.toString()
     }
