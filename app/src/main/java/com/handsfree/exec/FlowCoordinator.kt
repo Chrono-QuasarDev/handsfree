@@ -14,6 +14,8 @@ data class FlowUiState(
     val isRunning: Boolean = false,
     val statusText: String = "Ready",
     val logLines: List<String> = emptyList(),
+    val lastResultText: String? = null,
+    val lastResultTimestampMs: Long? = null,
 )
 
 /**
@@ -160,8 +162,14 @@ object FlowCoordinator {
                     isRunning = false,
                     statusText = if (haltReason == null) doneText else "Halted: $haltReason",
                     logLines = runner.sessionLog.entries.map { it.formatLine() },
+                    lastResultText = if (haltReason == null) screen.title.ifBlank { screen.rawText } else null,
+                    lastResultTimestampMs = if (haltReason == null) nowMs else null,
                 )
-                val target = if (haltReason == null && StepExecutor.isDismissible(screen)) {
+                val target = if (
+                    haltReason == null &&
+                    runner.autoDismissResult &&
+                    StepExecutor.isDismissible(screen)
+                ) {
                     dismissHandler?.let { DismissTarget(screen, runner, sessionGeneration, nowMs, it) }
                 } else {
                     null

@@ -13,6 +13,7 @@ interface ActiveFlowRunner {
     val isFinished: Boolean
     val lastHaltReason: String?
     val completionSummary: String?
+    val autoDismissResult: Boolean get() = true
     fun onScreen(screen: ClassifiedScreen, nowMs: Long): ExecutorStep
     fun recordExternalHalt(reason: String, screenClass: ScreenClass, nowMs: Long)
     fun recordManualStop(nowMs: Long)

@@ -32,6 +32,8 @@ class FsmFlowRunner(
     override val completionSummary: String?
         get() = summary
 
+    override val autoDismissResult: Boolean = false
+
     override fun onScreen(screen: ClassifiedScreen, nowMs: Long): ExecutorStep {
         terminalHalt?.let { return it }
         if (completed) return ExecutorStep.NoOp

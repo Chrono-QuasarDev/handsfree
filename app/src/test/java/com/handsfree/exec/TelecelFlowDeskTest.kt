@@ -46,6 +46,12 @@ class TelecelFlowDeskTest {
         val dump = CaptureJson.decode(loadTelecelCapture())
         val frames = dump.effectiveFrames().map { ScreenParser.parse(it.root, dump.sourcePackage) }
 
+        var dismissCalls = 0
+        FlowCoordinator.registerDismissHandler {
+            dismissCalls++
+            true
+        }
+
         var now = 1_000L
         assertTrue(
             FlowCoordinator.startFsm(
@@ -74,16 +80,24 @@ class TelecelFlowDeskTest {
         // Frame 5: Pay with Airtime
         now = 5_000L; assertEquals(ExecutorStep.NoOp, FlowCoordinator.onScreen(frames[5], now))
         now = 5_100L; assertEquals(ExecutorStep.TypeKey("1"), FlowCoordinator.onScreen(frames[5], now))
-        // Frame 6: Result
+        // Frame 6: Result (must NOT auto-dismiss!)
         now = 6_000L; assertEquals(ExecutorStep.NoOp, FlowCoordinator.onScreen(frames[6], now))
         now = 6_100L; assertEquals(ExecutorStep.NoOp, FlowCoordinator.onScreen(frames[6], now))
 
         assertNull(UssdExecutorService.activeRunner)
         assertFalse(FlowCoordinator.state.value.isRunning)
+        assertEquals(0, dismissCalls)
         val status = FlowCoordinator.state.value.statusText
         assertTrue("Expected parsed summary in statusText: $status", status.contains("6 MB"))
         assertTrue("Expected amount in statusText: $status", status.contains("0.1"))
         assertTrue("Expected validity in statusText: $status", status.contains("1 day"))
+        assertEquals(
+            "You have purchased 6 MB @GHs0.1 valid for 1 day.",
+            FlowCoordinator.state.value.lastResultText,
+        )
+        assertEquals(6_100L, FlowCoordinator.state.value.lastResultTimestampMs)
+        val logText = FlowCoordinator.state.value.logLines.joinToString("\n")
+        assertFalse(logText.contains("You have purchased"))
     }
 
     @Test

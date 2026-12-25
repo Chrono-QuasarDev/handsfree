@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -32,6 +33,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,6 +54,9 @@ import com.handsfree.exec.FlowLoader
 import com.handsfree.exec.UssdDialer
 import com.handsfree.exec.UssdExecutorService
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -73,6 +78,7 @@ class MainActivity : ComponentActivity() {
             var showTelecelReview by remember { mutableStateOf(false) }
             var telecelEntry by remember { mutableStateOf("*700#") }
             var telecelAmount by remember { mutableStateOf("0.1") }
+            var stepDelayMs by remember { mutableLongStateOf(UssdExecutorService.stepDelayMs) }
             var generatedSummary by remember { mutableStateOf<String?>(null) }
 
             DisposableEffect(lifecycle) {
@@ -180,6 +186,26 @@ class MainActivity : ComponentActivity() {
                         }
                         Text(text = runnerState.statusText)
 
+                        runnerState.lastResultText?.let { receipt ->
+                            val timeLabel = runnerState.lastResultTimestampMs?.let { ts ->
+                                DateTimeFormatter.ofPattern("HH:mm:ss")
+                                    .withZone(ZoneId.systemDefault())
+                                    .format(Instant.ofEpochMilli(ts))
+                            }
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = if (timeLabel != null) "Result ($timeLabel)" else "Result",
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                    Text(text = receipt, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+
                         Button(
                             enabled = !runnerState.isRunning,
                             onClick = { showTelecelReview = true },
@@ -250,7 +276,7 @@ class MainActivity : ComponentActivity() {
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = "Independent utility — not affiliated with Telecel Ghana. Payment source: Airtime (completes without a PIN prompt).",
+                                    text = "Independent utility — not affiliated with Telecel Ghana. Payment source: Airtime (completes without a PIN prompt). The final receipt dialog stays open for you to read.",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                                 OutlinedTextField(
@@ -267,6 +293,23 @@ class MainActivity : ComponentActivity() {
                                     singleLine = true,
                                     isError = !amountValid,
                                 )
+                                Text(
+                                    text = "Step delay: ${stepDelayMs / 1000.0}s",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(0L to "Fast", 1_000L to "Normal", 2_000L to "Slow").forEach { (delayVal, label) ->
+                                        if (stepDelayMs == delayVal) {
+                                            Button(onClick = { stepDelayMs = delayVal }) {
+                                                Text(label)
+                                            }
+                                        } else {
+                                            OutlinedButton(onClick = { stepDelayMs = delayVal }) {
+                                                Text(label)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         },
                         confirmButton = {
@@ -274,6 +317,7 @@ class MainActivity : ComponentActivity() {
                                 enabled = entryValid && amountValid,
                                 onClick = {
                                     showTelecelReview = false
+                                    UssdExecutorService.stepDelayMs = stepDelayMs
                                     val entry = telecelEntry.trim()
                                     val amount = telecelAmount.trim()
                                     runWithCallPermission { launchTelecelFlexiFlow(entry, amount) }

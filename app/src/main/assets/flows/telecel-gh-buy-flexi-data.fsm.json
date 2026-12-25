@@ -61,7 +61,7 @@
       "action": {
         "type": "selectOption",
         "synonyms": [
-          "6 MB - 1 day"
+          "1 day"
         ],
         "nextState": "step_4"
       }
