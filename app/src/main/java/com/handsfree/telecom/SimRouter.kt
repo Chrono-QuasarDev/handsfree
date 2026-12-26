@@ -1,6 +1,7 @@
 package com.handsfree.telecom
 
 import android.content.Context
+import android.os.Build
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.telephony.SubscriptionManager
@@ -64,8 +65,18 @@ object SimRouter {
         @Suppress("MissingPermission")
         val subs = sm.activeSubscriptionInfoList ?: return emptyList()
         subs.map { info ->
-            val mcc = info.mccString
-            val mnc = info.mncString
+            val mcc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                info.mccString
+            } else {
+                @Suppress("DEPRECATION")
+                info.mcc.takeIf { it > 0 }?.toString()
+            }
+            val mnc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                info.mncString
+            } else {
+                @Suppress("DEPRECATION")
+                info.mnc.takeIf { it >= 0 }?.toString()?.padStart(2, '0')
+            }
             val mccMnc = if (!mcc.isNullOrBlank() && !mnc.isNullOrBlank()) "$mcc-$mnc" else null
             SimProfile(
                 slotIndex = info.simSlotIndex,
