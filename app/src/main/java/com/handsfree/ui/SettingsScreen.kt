@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -63,6 +64,7 @@ fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     onHighContrastChange: (Boolean) -> Unit,
     onPreferredSimChange: (mccMnc: String, subscriptionId: Int?) -> Unit,
+    onPinWidget: () -> Unit,
     onOpenDisclosure: () -> Unit,
 ) {
     val colors = HandsfreeTheme.colors
@@ -118,6 +120,20 @@ fun SettingsScreen(
                         onClick = { onStepDelayChange(delayVal) },
                         label = { Text(label, style = HandsfreeTypography.Label) },
                     )
+                }
+            }
+        }
+
+        // Home widget shortcut
+        HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SectionHeader(icon = Icons.Rounded.Widgets, title = "Home widget")
+                OutlinedButton(onClick = onPinWidget) {
+                    Text("Add", style = HandsfreeTypography.Label)
                 }
             }
         }

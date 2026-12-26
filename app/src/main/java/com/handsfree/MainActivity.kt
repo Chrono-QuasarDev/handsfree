@@ -3,12 +3,15 @@ package com.handsfree
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -85,6 +88,7 @@ import com.handsfree.ui.OnboardingHost
 import com.handsfree.ui.OnboardingStep
 import com.handsfree.ui.PreFlightSheet
 import com.handsfree.ui.SettingsScreen
+import com.handsfree.widget.HandsfreeWidgetProvider
 import com.handsfree.widget.WidgetAction
 import com.handsfree.widget.WidgetActionRouter
 import java.io.File
@@ -513,6 +517,7 @@ class MainActivity : ComponentActivity() {
                                     onPreferredSimChange = { mccMnc, subId ->
                                         scope.launch { appPreferences.setPreferredSim(mccMnc, subId) }
                                     },
+                                    onPinWidget = { requestPinWidget() },
                                     onOpenDisclosure = { showDisclosureReview = true },
                                 )
                             }
@@ -595,6 +600,16 @@ class MainActivity : ComponentActivity() {
 
     private fun openAccessibilitySettings() {
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
+    private fun requestPinWidget() {
+        val manager = getSystemService(AppWidgetManager::class.java)
+        val provider = ComponentName(this, HandsfreeWidgetProvider::class.java)
+        if (manager != null && manager.isRequestPinAppWidgetSupported) {
+            manager.requestPinAppWidget(provider, null, null)
+        } else {
+            Toast.makeText(this, "Long-press your home screen to add the widget.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun hasCallPhonePermission(): Boolean =
