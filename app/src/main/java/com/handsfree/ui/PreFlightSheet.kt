@@ -150,7 +150,7 @@ fun PreFlightSheet(
                     onValueChange = onAmountChange,
                     label = "Amount (GHS)",
                     supportingText = if (state.isAmountValid) {
-                        rangeLabel
+                        "$rangeLabel · No E-Levy (repealed Apr 2025)"
                     } else {
                         "Must be within $rangeLabel."
                     },

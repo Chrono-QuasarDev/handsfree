@@ -176,4 +176,29 @@ class HandsfreeStateTest {
         vm.clearHistory()
         assertTrue(vm.uiState.value.history.isEmpty())
     }
+
+    @Test
+    fun silentResultUpdatesHistoryAndClearsError() {
+        val vm = HandsfreeViewModel()
+        vm.setCheckingBalance(true)
+        assertTrue(vm.uiState.value.isCheckingBalance)
+
+        vm.setSilentBalanceError("Timed out")
+        assertFalse(vm.uiState.value.isCheckingBalance)
+        assertEquals("Timed out", vm.uiState.value.silentBalanceError)
+
+        vm.recordSilentResult(
+            label = "Airtime Bal",
+            code = "*124#",
+            mccMnc = "620-02",
+            responseText = "Your balance is GHS 12.50",
+            timestampMs = 5_000L,
+            simLabel = "SIM 2 · Telecel",
+        )
+        assertNull(vm.uiState.value.silentBalanceError)
+        val entry = vm.uiState.value.history.first()
+        assertEquals(HistoryStatus.CONFIRMED, entry.status)
+        assertEquals(12.50, entry.amountGhs ?: -1.0, 0.001)
+        assertEquals("*124#", entry.entryCode)
+    }
 }
