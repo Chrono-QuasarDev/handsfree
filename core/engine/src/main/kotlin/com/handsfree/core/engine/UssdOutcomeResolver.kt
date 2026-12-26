@@ -31,11 +31,6 @@ object UssdOutcomeResolver {
         RegexOption.IGNORE_CASE,
     )
 
-    private val AMOUNT_REGEXES = listOf(
-        Regex("""(?:ghs|gh¢|ghc)\s*(\d+(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE),
-        Regex("""(\d+(?:\.\d{1,2})?)\s*(?:ghs|gh¢|ghc)\b""", RegexOption.IGNORE_CASE),
-    )
-
     private val FAILURE_PATTERNS = listOf(
         "insufficient balance",
         "insufficient funds",
@@ -150,11 +145,16 @@ object UssdOutcomeResolver {
         return match.groupValues.getOrNull(1)?.toDoubleOrNull()
     }
 
+    private val COMBINED_AMOUNT_REGEX = Regex(
+        """(?i)(?:(fee(?:\s+charged)?|charge|e-?levy)[\s:]*)?(?:(?:ghs|gh¢|ghc)\s*(\d+(?:\.\d{1,2})?)|(\d+(?:\.\d{1,2})?)\s*(?:ghs|gh¢|ghc)\b)""",
+    )
+
     internal fun extractAmountGhs(text: String): Double? {
         if (text.isBlank()) return null
-        for (regex in AMOUNT_REGEXES) {
-            val match = regex.find(text) ?: continue
-            val value = match.groupValues.getOrNull(1)?.toDoubleOrNull()
+        for (match in COMBINED_AMOUNT_REGEX.findAll(text)) {
+            if (match.groupValues[1].isNotBlank()) continue
+            val raw = match.groupValues[2].ifBlank { match.groupValues[3] }
+            val value = raw.toDoubleOrNull()
             if (value != null && value >= 0.0) return value
         }
         return null
