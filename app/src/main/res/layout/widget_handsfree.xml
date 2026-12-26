@@ -12,7 +12,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="@string/widget_title"
-        android:textColor="#FF0F1A17"
+        android:textColor="@color/widget_title"
         android:textSize="13sp"
         android:textStyle="bold" />
 
@@ -32,7 +32,7 @@
             android:paddingHorizontal="6dp"
             android:text="@string/widget_action_flexi"
             android:textAllCaps="false"
-            android:textColor="#FFFFFFFF"
+            android:textColor="@color/widget_btn_primary_fg"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -46,7 +46,7 @@
             android:paddingHorizontal="6dp"
             android:text="@string/widget_action_balance"
             android:textAllCaps="false"
-            android:textColor="#FF0F1A17"
+            android:textColor="@color/widget_btn_secondary_fg"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -59,7 +59,7 @@
             android:paddingHorizontal="6dp"
             android:text="@string/widget_action_mtn"
             android:textAllCaps="false"
-            android:textColor="#FF0F1A17"
+            android:textColor="@color/widget_btn_secondary_fg"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>

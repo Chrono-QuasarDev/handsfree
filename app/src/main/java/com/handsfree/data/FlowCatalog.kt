@@ -2,10 +2,12 @@ package com.handsfree.data
 
 import com.handsfree.core.engine.FsmAction
 import com.handsfree.core.engine.FsmFlow
+import com.handsfree.core.engine.GhanaShortcodes
 
 enum class FlowKind {
     TELECEL_FLEXI_FSM,
     MTN_DATA_BALANCE_LEGACY,
+    DIRECT_DIAL,
     CUSTOM_FSM,
 }
 
@@ -77,10 +79,10 @@ object FlowCatalog {
             id = "telecel-gh-buy-flexi-data",
             title = "Telecel Flexi Data",
             shortTitle = "Flexi Data",
-            networkName = "Telecel Ghana",
+            networkName = "Telecel",
             mccMnc = "620-02",
             defaultEntry = "*700#",
-            description = "1-day Flexi bundle via Airtime.",
+            description = "1-day bundle via Airtime",
             stepsPreview = listOf("Buy Data", "Flexi", "Amount", "1 day", "Airtime", "Receipt"),
             kind = FlowKind.TELECEL_FLEXI_FSM,
             hasAmountInput = true,
@@ -102,22 +104,53 @@ object FlowCatalog {
             id = "mtn-gh-data-balance",
             title = "MTN Data Balance",
             shortTitle = "Data Balance",
-            networkName = "MTN Ghana",
+            networkName = "MTN",
             mccMnc = "620-01",
             defaultEntry = "*138#",
-            description = "Checks bundle balance.",
+            description = "Checks bundle balance",
             stepsPreview = listOf("More", "Check Balance", "Result"),
             kind = FlowKind.MTN_DATA_BALANCE_LEGACY,
             hasAmountInput = false,
         ),
     )
 
-    fun byId(id: String): CatalogFlow? = bundled.firstOrNull { it.id == id }
+    val directCodes: List<CatalogFlow> = GhanaShortcodes.all.map { sc ->
+        val mccMnc = sc.mccMnc ?: "all"
+        val networkLabel = when (sc.mccMnc) {
+            "620-01" -> "MTN"
+            "620-02" -> "Telecel"
+            "620-03" -> "AT"
+            else -> "All networks"
+        }
+        val subtitle = when (sc.id) {
+            "gh-airtime-balance" -> "Check airtime balance · ${sc.code}"
+            "telecel-data-balance" -> "Check Telecel data · ${sc.code}"
+            "at-data-balance" -> "Check AT data · ${sc.code}"
+            else -> "Show your number · ${sc.code}"
+        }
+        CatalogFlow(
+            id = sc.id,
+            title = sc.label,
+            shortTitle = sc.label,
+            networkName = networkLabel,
+            mccMnc = mccMnc,
+            defaultEntry = sc.code,
+            description = subtitle,
+            stepsPreview = listOf(sc.code, "Result"),
+            kind = FlowKind.DIRECT_DIAL,
+            hasAmountInput = false,
+        )
+    }
+
+    val allBuiltIn: List<CatalogFlow> = bundled + directCodes
+
+    fun byId(id: String): CatalogFlow? = allBuiltIn.firstOrNull { it.id == id }
 
     fun carrierLabel(mccMnc: String): String = when (mccMnc) {
-        "620-01" -> "MTN Ghana"
-        "620-02" -> "Telecel Ghana"
-        "620-03" -> "AT Ghana"
+        "620-01" -> "MTN"
+        "620-02" -> "Telecel"
+        "620-03" -> "AT"
+        "all" -> "All networks"
         else -> mccMnc
     }
 
@@ -125,6 +158,7 @@ object FlowCatalog {
         "620-01" -> "MTN"
         "620-02" -> "Telecel"
         "620-03" -> "AT"
+        "all" -> "All"
         else -> mccMnc
     }
 
@@ -160,7 +194,7 @@ object FlowCatalog {
             networkName = carrierLabel(flow.networkMccMnc),
             mccMnc = flow.networkMccMnc,
             defaultEntry = flow.entry,
-            description = "Saved · ${flow.states.size} steps",
+            description = "Saved · ${flow.entry}",
             stepsPreview = steps.take(6),
             kind = FlowKind.CUSTOM_FSM,
             hasAmountInput = amountVar != null,

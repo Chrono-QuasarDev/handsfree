@@ -56,6 +56,12 @@ else
   echo "OK   [no-ui-dev-jargon]"
 fi
 
+# 7. No silent/background USSD execution
+check_absent "no-background-ussd" "sendUssdRequest|SilentUssdClient" app/src/main
+
+# 8. No consumer-facing session log sharing UI
+check_absent "no-share-log-ui" "shareSessionLog|Session log" app/src/main/java/com/handsfree/MainActivity.kt app/src/main/java/com/handsfree/ui
+
 rm -f /tmp/handsfree_safety_hit.txt
 if [ "$fail" -ne 0 ]; then
   echo "Safety audit FAILED."

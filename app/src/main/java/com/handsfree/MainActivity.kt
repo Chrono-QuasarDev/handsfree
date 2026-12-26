@@ -52,13 +52,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.handsfree.capture.CaptureState
 import com.handsfree.core.engine.FlowParseResult
 import com.handsfree.core.engine.FsmParseResult
-import com.handsfree.core.engine.GhanaShortcodes
-import com.handsfree.core.engine.Tier1Shortcode
-import com.handsfree.core.parse.CaptureJson
-import com.handsfree.core.parse.CaptureToFlowGenerator
 import com.handsfree.data.AppPreferences
 import com.handsfree.data.CatalogFlow
 import com.handsfree.data.CsvExporter
@@ -75,10 +70,7 @@ import com.handsfree.exec.FlowCoordinator
 import com.handsfree.exec.FlowLoader
 import com.handsfree.exec.UssdDialer
 import com.handsfree.exec.UssdExecutorService
-import com.handsfree.telecom.SilentUssdClient
-import com.handsfree.telecom.SilentUssdResult
 import com.handsfree.telecom.SimRouter
-import com.handsfree.telecom.SimRoutingPolicy
 import com.handsfree.ui.AppTab
 import com.handsfree.ui.FlowsScreen
 import com.handsfree.ui.HandsfreeViewModel
@@ -88,11 +80,11 @@ import com.handsfree.ui.OnboardingHost
 import com.handsfree.ui.OnboardingStep
 import com.handsfree.ui.PreFlightSheet
 import com.handsfree.ui.SettingsScreen
+import com.handsfree.ui.UssdFlowSessionScreen
 import com.handsfree.widget.HandsfreeWidgetProvider
 import com.handsfree.widget.WidgetAction
 import com.handsfree.widget.WidgetActionRouter
 import java.io.File
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -110,7 +102,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        CaptureState.init(applicationContext)
         pendingWidgetAction.value = WidgetActionRouter.parse(
             intent?.getStringExtra(WidgetActionRouter.EXTRA_WIDGET_ACTION),
         )
@@ -124,7 +115,6 @@ class MainActivity : ComponentActivity() {
 
             val userPrefs by appPreferences.prefs.collectAsStateWithLifecycle(initialValue = UserPrefs())
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-            val captureState by CaptureState.state.collectAsStateWithLifecycle()
             val runnerState by FlowCoordinator.state.collectAsStateWithLifecycle()
             val widgetAction by pendingWidgetAction.collectAsStateWithLifecycle()
 
@@ -133,6 +123,7 @@ class MainActivity : ComponentActivity() {
             var showCallRationale by remember { mutableStateOf(false) }
             var showDisclosureReview by remember { mutableStateOf(false) }
             var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+            var pendingAutomationOffDial by remember { mutableStateOf<(() -> Unit)?>(null) }
 
             val darkTheme = when (userPrefs.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -159,13 +150,6 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(runnerState) {
                 viewModel.onCoordinatorStateChanged(runnerState)
-            }
-
-            LaunchedEffect(captureState.isArmed) {
-                while (captureState.isArmed) {
-                    delay(1_000L)
-                    CaptureState.isArmed()
-                }
             }
 
             DisposableEffect(lifecycle) {
@@ -202,8 +186,6 @@ class MainActivity : ComponentActivity() {
                         if (!rawJson.isNullOrBlank()) {
                             viewModel.saveFlowFromJson(rawJson, source = "USER_IMPORTED")
                         }
-                    }.onFailure { err ->
-                        viewModel.setGeneratedFlowSummary("Failed to read file: ${err.message ?: "unknown error"}")
                     }
                 }
             }
@@ -242,65 +224,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            fun runSilentShortcode(shortcode: Tier1Shortcode) {
-                runWithCallPermission {
-                    val targetMccMnc = shortcode.mccMnc ?: "620-01"
-                    val bestSim = SimRoutingPolicy.chooseBestSim(
-                        sims = uiState.availableSims,
-                        targetMccMnc = targetMccMnc,
-                        preferredSubId = userPrefs.preferredSimByCarrier[targetMccMnc],
-                    )
-                    viewModel.setCheckingBalance(true)
-                    scope.launch {
-                        when (
-                            val result = SilentUssdClient.sendRequest(
-                                context = this@MainActivity,
-                                ussdCode = shortcode.code,
-                                subscriptionId = bestSim?.subscriptionId,
-                            )
-                        ) {
-                            is SilentUssdResult.Success -> {
-                                appPreferences.saveLastBalance(
-                                    label = shortcode.label,
-                                    code = result.code,
-                                    text = result.responseText,
-                                    timestampMs = result.timestampMs,
-                                )
-                                viewModel.recordSilentResult(
-                                    label = shortcode.label,
-                                    code = result.code,
-                                    mccMnc = bestSim?.mccMnc ?: shortcode.mccMnc ?: "620-01",
-                                    responseText = result.responseText,
-                                    timestampMs = result.timestampMs,
-                                    simLabel = bestSim?.label,
-                                )
-                            }
-                            is SilentUssdResult.Failure -> {
-                                viewModel.setSilentBalanceError(result.reason)
-                            }
-                        }
-                    }
-                }
-            }
-
             LaunchedEffect(widgetAction, userPrefs.onboardingCompleted) {
                 val action = widgetAction ?: return@LaunchedEffect
                 if (!userPrefs.onboardingCompleted) return@LaunchedEffect
                 pendingWidgetAction.value = null
-                viewModel.selectTab(AppTab.HOME)
-                when (action) {
-                    WidgetAction.OPEN_TELECEL_FLEXI ->
-                        FlowCatalog.byId("telecel-gh-buy-flexi-data")?.let {
-                            viewModel.openPreFlight(it, userPrefs.preferredSimByCarrier)
-                        }
-                    WidgetAction.OPEN_MTN_DATA_BALANCE ->
-                        FlowCatalog.byId("mtn-gh-data-balance")?.let {
-                            viewModel.openPreFlight(it, userPrefs.preferredSimByCarrier)
-                        }
-                    WidgetAction.CHECK_AIRTIME_BALANCE ->
-                        GhanaShortcodes.byId("gh-airtime-balance")?.let {
-                            runSilentShortcode(it)
-                        }
+                val targetId = when (action) {
+                    WidgetAction.OPEN_TELECEL_FLEXI -> "telecel-gh-buy-flexi-data"
+                    WidgetAction.OPEN_MTN_DATA_BALANCE -> "mtn-gh-data-balance"
+                    WidgetAction.CHECK_AIRTIME_BALANCE -> "gh-airtime-balance"
+                }
+                FlowCatalog.byId(targetId)?.let { flow ->
+                    viewModel.openPreFlight(flow, userPrefs.preferredSimByCarrier)
                 }
             }
 
@@ -310,13 +244,14 @@ class MainActivity : ComponentActivity() {
                 variables: Map<String, String>,
                 subscriptionId: Int?,
                 simLabel: String?,
+                amountPrefill: String?,
             ) {
                 val phoneAccountHandle = SimRouter.resolvePhoneAccountHandle(this@MainActivity, subscriptionId)
                 when (flow.kind) {
                     FlowKind.TELECEL_FLEXI_FSM -> when (val result = FlowLoader.loadFsmFromAssets(this@MainActivity)) {
                         is FsmParseResult.Failure -> {
                             val reason = result.errors.joinToString("; ") { "${it.path}: ${it.reason}" }
-                            FlowCoordinator.stop("Flow load error: $reason", allowDismiss = false)
+                            FlowCoordinator.stop("Flow error: $reason", allowDismiss = false)
                         }
                         is FsmParseResult.Success -> {
                             val started = FlowCoordinator.startFsm(
@@ -326,26 +261,43 @@ class MainActivity : ComponentActivity() {
                             ) { entry ->
                                 UssdDialer().dial(this@MainActivity, entry, phoneAccountHandle)
                             }
-                            if (started) viewModel.markRunStarted(flow, entryCode.trim(), simLabel)
+                            if (started) {
+                                viewModel.markRunStarted(flow, entryCode.trim(), simLabel, amountPrefill)
+                            }
                         }
                     }
                     FlowKind.MTN_DATA_BALANCE_LEGACY -> when (val result = FlowLoader.loadFromAssets(this@MainActivity)) {
                         is FlowParseResult.Failure -> {
                             val reason = result.errors.joinToString("; ") { "${it.path}: ${it.reason}" }
-                            FlowCoordinator.stop("Flow load error: $reason", allowDismiss = false)
+                            FlowCoordinator.stop("Flow error: $reason", allowDismiss = false)
                         }
                         is FlowParseResult.Success -> {
                             val started = FlowCoordinator.start(result.flow) { entry ->
                                 UssdDialer().dial(this@MainActivity, entry, phoneAccountHandle)
                             }
-                            if (started) viewModel.markRunStarted(flow, entryCode.trim(), simLabel)
+                            if (started) {
+                                viewModel.markRunStarted(flow, entryCode.trim(), simLabel, amountPrefill)
+                            }
+                        }
+                    }
+                    FlowKind.DIRECT_DIAL -> {
+                        val started = FlowCoordinator.startDirect(
+                            flowId = flow.id,
+                            displayName = flow.title,
+                            mccMnc = flow.mccMnc,
+                            entryCode = entryCode.trim(),
+                        ) { entry ->
+                            UssdDialer().dial(this@MainActivity, entry, phoneAccountHandle)
+                        }
+                        if (started) {
+                            viewModel.markRunStarted(flow, entryCode.trim(), simLabel, null)
                         }
                     }
                     FlowKind.CUSTOM_FSM -> {
                         scope.launch {
                             val rawJson = repository.getSavedFlowJson(flow.id)
                             if (rawJson.isNullOrBlank()) {
-                                FlowCoordinator.stop("Saved flow not found locally.", allowDismiss = false)
+                                FlowCoordinator.stop("Saved flow not found.", allowDismiss = false)
                                 return@launch
                             }
                             when (val result = FlowLoader.parseFsmJson(rawJson)) {
@@ -361,7 +313,9 @@ class MainActivity : ComponentActivity() {
                                     ) { entry ->
                                         UssdDialer().dial(this@MainActivity, entry, phoneAccountHandle)
                                     }
-                                    if (started) viewModel.markRunStarted(flow, entryCode.trim(), simLabel)
+                                    if (started) {
+                                        viewModel.markRunStarted(flow, entryCode.trim(), simLabel, amountPrefill)
+                                    }
                                 }
                             }
                         }
@@ -374,185 +328,212 @@ class MainActivity : ComponentActivity() {
                 highContrast = userPrefs.highContrastMode,
             ) {
                 val colors = HandsfreeTheme.colors
+                val activeSession = uiState.activeSession
 
-                if (!userPrefs.onboardingCompleted || showDisclosureReview) {
-                    Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-                        OnboardingHost(
-                            step = if (showDisclosureReview) OnboardingStep.DISCLOSURE else uiState.onboardingStep,
-                            availableSims = uiState.availableSims,
-                            automationEnabled = automationEnabled,
-                            isStandaloneReview = showDisclosureReview,
-                            onStepChange = { viewModel.setOnboardingStep(it) },
-                            onAcceptAndOpenSettings = {
-                                scope.launch {
-                                    appPreferences.setDisclosureAccepted(true)
-                                    appPreferences.setOnboardingCompleted(true)
-                                }
-                                showDisclosureReview = false
-                                if (!automationEnabled) {
-                                    openAccessibilitySettings()
-                                }
-                            },
-                            onFinishWithoutEnabling = {
-                                scope.launch { appPreferences.setOnboardingCompleted(true) }
-                                showDisclosureReview = false
-                            },
-                            onBack = if (showDisclosureReview) ({ showDisclosureReview = false }) else null,
-                        )
-                    }
-                } else {
-                    Scaffold(
-                        containerColor = colors.canvas,
-                        bottomBar = {
-                            NavigationBar(
-                                containerColor = colors.card,
-                                contentColor = colors.textPrimary,
-                            ) {
-                                AppTab.entries.forEach { tab ->
-                                    val selected = uiState.activeTab == tab
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { viewModel.selectTab(tab) },
-                                        icon = { Icon(imageVector = tab.icon(), contentDescription = tab.label) },
-                                        label = { Text(text = tab.label, style = HandsfreeTypography.Caption) },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = colors.brandPrimary,
-                                            selectedTextColor = colors.brandPrimary,
-                                            indicatorColor = colors.brandContainer,
-                                            unselectedIconColor = colors.textSecondary,
-                                            unselectedTextColor = colors.textSecondary,
-                                        ),
-                                    )
-                                }
-                            }
-                        },
-                    ) { innerPadding ->
-                        AnimatedContent(
-                            targetState = uiState.activeTab,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(innerPadding),
-                            label = "tab_content",
-                        ) { tab ->
-                            when (tab) {
-                                AppTab.HOME -> HomeScreen(
-                                    automationEnabled = automationEnabled,
-                                    stepDelayMs = userPrefs.stepDelayMs,
-                                    runnerState = runnerState,
-                                    savedFlowsCount = uiState.savedFlows.size,
-                                    favorites = uiState.favorites,
-                                    activeFavoritePhone = uiState.activeFavoritePhone,
-                                    lastBalance = userPrefs.lastBalance,
-                                    isCheckingBalance = uiState.isCheckingBalance,
-                                    silentBalanceError = uiState.silentBalanceError,
-                                    onFixAutomation = { openAccessibilitySettings() },
-                                    onRunSilentShortcode = { shortcode -> runSilentShortcode(shortcode) },
-                                    onLaunchFlow = { flow ->
-                                        viewModel.openPreFlight(flow, userPrefs.preferredSimByCarrier)
-                                    },
-                                    onStopFlow = { FlowCoordinator.stop() },
-                                    onPickContact = {
-                                        val intent = Intent(
-                                            Intent.ACTION_PICK,
-                                            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                                        )
-                                        contactPickerLauncher.launch(intent)
-                                    },
-                                    onSelectFavorite = { viewModel.selectFavoriteForNextFlow(it) },
-                                    onClearActiveFavorite = { viewModel.clearActiveFavorite() },
-                                    onShareLog = { shareSessionLog(it) },
-                                    onNavigateTab = { viewModel.selectTab(it) },
-                                )
-                                AppTab.FLOWS -> FlowsScreen(
-                                    selectedFilterMccMnc = uiState.flowFilterMccMnc,
-                                    savedFlows = uiState.savedFlows,
-                                    isRunning = runnerState.isRunning,
-                                    captureState = captureState,
-                                    generatedSummary = uiState.generatedFlowSummary,
-                                    libraryMessage = uiState.flowLibraryMessage,
-                                    onSelectFilter = { viewModel.setFlowFilter(it) },
-                                    onLaunchFlow = { flow ->
-                                        viewModel.openPreFlight(flow, userPrefs.preferredSimByCarrier)
-                                    },
-                                    onImportFlowJson = {
-                                        importFlowLauncher.launch(arrayOf("application/json", "*/*"))
-                                    },
-                                    onDeleteSavedFlow = { viewModel.deleteSavedFlow(it) },
-                                    onDismissLibraryMessage = { viewModel.clearFlowLibraryMessage() },
-                                    onToggleCapture = {
-                                        if (captureState.isArmed) CaptureState.disarm() else CaptureState.arm()
-                                    },
-                                    onShareCapture = { shareCapture(it) },
-                                    onGenerateFlow = { file ->
-                                        viewModel.setGeneratedFlowSummary(generateAndShareFlow(file))
-                                    },
-                                    onSaveCapturedFlow = { file ->
-                                        val summary = saveCapturedFlowLocally(file) { rawJson ->
-                                            viewModel.saveFlowFromJson(rawJson, source = "USER_CAPTURED")
-                                        }
-                                        viewModel.setGeneratedFlowSummary(summary)
-                                    },
-                                )
-                                AppTab.HISTORY -> HistoryScreen(
-                                    history = uiState.history,
-                                    onExportCsv = { shareHistoryCsv(uiState.history) },
-                                    onDeleteEntry = { viewModel.deleteHistoryEntry(it) },
-                                    onClearAll = { viewModel.clearHistory() },
-                                )
-                                AppTab.SETTINGS -> SettingsScreen(
-                                    automationEnabled = automationEnabled,
-                                    userPrefs = userPrefs,
-                                    availableSims = uiState.availableSims,
-                                    onOpenAccessibilitySettings = { openAccessibilitySettings() },
-                                    onStepDelayChange = { delayMs ->
-                                        UssdExecutorService.stepDelayMs = delayMs
-                                        scope.launch { appPreferences.setStepDelayMs(delayMs) }
-                                    },
-                                    onThemeModeChange = { mode ->
-                                        scope.launch { appPreferences.setThemeMode(mode) }
-                                    },
-                                    onHighContrastChange = { enabled ->
-                                        scope.launch { appPreferences.setHighContrastMode(enabled) }
-                                    },
-                                    onPreferredSimChange = { mccMnc, subId ->
-                                        scope.launch { appPreferences.setPreferredSim(mccMnc, subId) }
-                                    },
-                                    onPinWidget = { requestPinWidget() },
-                                    onOpenDisclosure = { showDisclosureReview = true },
-                                )
-                            }
+                when {
+                    !userPrefs.onboardingCompleted || showDisclosureReview -> {
+                        Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+                            OnboardingHost(
+                                step = if (showDisclosureReview) OnboardingStep.DISCLOSURE else uiState.onboardingStep,
+                                availableSims = uiState.availableSims,
+                                automationEnabled = automationEnabled,
+                                isStandaloneReview = showDisclosureReview,
+                                onStepChange = { viewModel.setOnboardingStep(it) },
+                                onAcceptAndOpenSettings = {
+                                    scope.launch {
+                                        appPreferences.setDisclosureAccepted(true)
+                                        appPreferences.setOnboardingCompleted(true)
+                                    }
+                                    showDisclosureReview = false
+                                    if (!automationEnabled) {
+                                        openAccessibilitySettings()
+                                    }
+                                },
+                                onFinishWithoutEnabling = {
+                                    scope.launch { appPreferences.setOnboardingCompleted(true) }
+                                    showDisclosureReview = false
+                                },
+                                onBack = if (showDisclosureReview) ({ showDisclosureReview = false }) else null,
+                            )
                         }
                     }
 
-                    uiState.preFlight?.let { preFlight ->
-                        PreFlightSheet(
-                            state = preFlight,
-                            availableSims = uiState.availableSims,
-                            stepDelayMs = userPrefs.stepDelayMs,
-                            isRunning = runnerState.isRunning,
-                            onEntryChange = { viewModel.updatePreFlightEntry(it) },
-                            onAmountChange = { viewModel.updatePreFlightAmount(it) },
-                            onVariableChange = { name, value ->
-                                viewModel.updatePreFlightVariable(name, value)
+                    activeSession != null -> {
+                        UssdFlowSessionScreen(
+                            session = activeSession,
+                            onStop = { FlowCoordinator.stop() },
+                            onRetry = {
+                                viewModel.dismissSession()
+                                viewModel.openPreFlight(
+                                    flow = activeSession.flow,
+                                    preferredSimByCarrier = userPrefs.preferredSimByCarrier,
+                                    prefillEntryCode = activeSession.entryCode,
+                                    prefillAmountText = activeSession.prefillAmountText,
+                                )
                             },
-                            onSimSelect = { viewModel.updatePreFlightSim(it) },
-                            onStepDelayChange = { delayMs ->
-                                UssdExecutorService.stepDelayMs = delayMs
-                                scope.launch { appPreferences.setStepDelayMs(delayMs) }
-                            },
-                            onConfirm = {
-                                val flow = preFlight.flow
-                                val entry = preFlight.entryCode.trim()
-                                val vars = preFlight.resolvedVariables()
-                                val subId = preFlight.selectedSim?.subscriptionId
-                                val simLabel = preFlight.selectedSim?.label
-                                viewModel.dismissPreFlight()
-                                runWithCallPermission {
-                                    launchCatalogFlow(flow, entry, vars, subId, simLabel)
+                            onBack = { viewModel.dismissSession() },
+                        )
+                    }
+
+                    else -> {
+                        Scaffold(
+                            containerColor = colors.canvas,
+                            bottomBar = {
+                                NavigationBar(
+                                    containerColor = colors.card,
+                                    contentColor = colors.textPrimary,
+                                ) {
+                                    AppTab.entries.forEach { tab ->
+                                        val selected = uiState.activeTab == tab
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { viewModel.selectTab(tab) },
+                                            icon = { Icon(imageVector = tab.icon(), contentDescription = tab.label) },
+                                            label = { Text(text = tab.label, style = HandsfreeTypography.Caption) },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = colors.brandPrimary,
+                                                selectedTextColor = colors.brandPrimary,
+                                                indicatorColor = colors.brandContainer,
+                                                unselectedIconColor = colors.textSecondary,
+                                                unselectedTextColor = colors.textSecondary,
+                                            ),
+                                        )
+                                    }
                                 }
                             },
-                            onDismiss = { viewModel.dismissPreFlight() },
-                        )
+                        ) { innerPadding ->
+                            AnimatedContent(
+                                targetState = uiState.activeTab,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding),
+                                label = "tab_content",
+                            ) { tab ->
+                                when (tab) {
+                                    AppTab.HOME -> HomeScreen(
+                                        automationEnabled = automationEnabled,
+                                        isRunning = runnerState.isRunning,
+                                        savedFlowsCount = uiState.savedFlows.size,
+                                        favorites = uiState.favorites,
+                                        activeFavoritePhone = uiState.activeFavoritePhone,
+                                        onFixAutomation = { openAccessibilitySettings() },
+                                        onLaunchFlow = { flow ->
+                                            viewModel.openPreFlight(flow, userPrefs.preferredSimByCarrier)
+                                        },
+                                        onPickContact = {
+                                            val intent = Intent(
+                                                Intent.ACTION_PICK,
+                                                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                                            )
+                                            contactPickerLauncher.launch(intent)
+                                        },
+                                        onSelectFavorite = { viewModel.selectFavoriteForNextFlow(it) },
+                                        onDeleteFavorite = { fav ->
+                                            viewModel.deleteFavorite(fav.id)
+                                            viewModel.clearActiveFavorite()
+                                        },
+                                        onClearActiveFavorite = { viewModel.clearActiveFavorite() },
+                                        onNavigateTab = { viewModel.selectTab(it) },
+                                    )
+                                    AppTab.FLOWS -> FlowsScreen(
+                                        selectedFilterMccMnc = uiState.flowFilterMccMnc,
+                                        savedFlows = uiState.savedFlows,
+                                        isRunning = runnerState.isRunning,
+                                        libraryMessage = uiState.flowLibraryMessage,
+                                        onSelectFilter = { viewModel.setFlowFilter(it) },
+                                        onLaunchFlow = { flow ->
+                                            viewModel.openPreFlight(flow, userPrefs.preferredSimByCarrier)
+                                        },
+                                        onImportFlowJson = {
+                                            importFlowLauncher.launch(arrayOf("application/json", "*/*"))
+                                        },
+                                        onDeleteSavedFlow = { viewModel.deleteSavedFlow(it) },
+                                        onDismissLibraryMessage = { viewModel.clearFlowLibraryMessage() },
+                                    )
+                                    AppTab.HISTORY -> HistoryScreen(
+                                        history = uiState.history,
+                                        isRunning = runnerState.isRunning,
+                                        onRunAgain = { entry ->
+                                            val targetFlow = (FlowCatalog.allBuiltIn + uiState.savedFlows)
+                                                .firstOrNull { it.id == entry.flowId }
+                                            if (targetFlow != null) {
+                                                viewModel.openPreFlight(
+                                                    flow = targetFlow,
+                                                    preferredSimByCarrier = userPrefs.preferredSimByCarrier,
+                                                    prefillEntryCode = entry.entryCode,
+                                                    prefillAmountText = entry.amountGhs?.let { amt ->
+                                                        if (amt % 1.0 == 0.0) amt.toInt().toString() else amt.toString()
+                                                    },
+                                                )
+                                            }
+                                        },
+                                        onExportCsv = { shareHistoryCsv(uiState.history) },
+                                        onDeleteEntry = { viewModel.deleteHistoryEntry(it) },
+                                        onClearAll = { viewModel.clearHistory() },
+                                    )
+                                    AppTab.SETTINGS -> SettingsScreen(
+                                        automationEnabled = automationEnabled,
+                                        userPrefs = userPrefs,
+                                        availableSims = uiState.availableSims,
+                                        onOpenAccessibilitySettings = { openAccessibilitySettings() },
+                                        onStepDelayChange = { delayMs ->
+                                            UssdExecutorService.stepDelayMs = delayMs
+                                            scope.launch { appPreferences.setStepDelayMs(delayMs) }
+                                        },
+                                        onThemeModeChange = { mode ->
+                                            scope.launch { appPreferences.setThemeMode(mode) }
+                                        },
+                                        onHighContrastChange = { enabled ->
+                                            scope.launch { appPreferences.setHighContrastMode(enabled) }
+                                        },
+                                        onPreferredSimChange = { mccMnc, subId ->
+                                            scope.launch { appPreferences.setPreferredSim(mccMnc, subId) }
+                                        },
+                                        onPinWidget = { requestPinWidget() },
+                                        onOpenDisclosure = { showDisclosureReview = true },
+                                    )
+                                }
+                            }
+                        }
+
+                        uiState.preFlight?.let { preFlight ->
+                            PreFlightSheet(
+                                state = preFlight,
+                                availableSims = uiState.availableSims,
+                                stepDelayMs = userPrefs.stepDelayMs,
+                                isRunning = runnerState.isRunning,
+                                onEntryChange = { viewModel.updatePreFlightEntry(it) },
+                                onAmountChange = { viewModel.updatePreFlightAmount(it) },
+                                onVariableChange = { name, value ->
+                                    viewModel.updatePreFlightVariable(name, value)
+                                },
+                                onSimSelect = { viewModel.updatePreFlightSim(it) },
+                                onStepDelayChange = { delayMs ->
+                                    UssdExecutorService.stepDelayMs = delayMs
+                                    scope.launch { appPreferences.setStepDelayMs(delayMs) }
+                                },
+                                onConfirm = {
+                                    val flow = preFlight.flow
+                                    val entry = preFlight.entryCode.trim()
+                                    val vars = preFlight.resolvedVariables()
+                                    val subId = preFlight.selectedSim?.subscriptionId
+                                    val simLabel = preFlight.selectedSim?.label
+                                    val amountPrefill = preFlight.amountText.trim().takeIf { flow.hasAmountInput && it.isNotEmpty() }
+                                    viewModel.dismissPreFlight()
+                                    val proceed: () -> Unit = {
+                                        runWithCallPermission {
+                                            launchCatalogFlow(flow, entry, vars, subId, simLabel, amountPrefill)
+                                        }
+                                    }
+                                    if (automationEnabled) {
+                                        proceed()
+                                    } else {
+                                        pendingAutomationOffDial = proceed
+                                    }
+                                },
+                                onDismiss = { viewModel.dismissPreFlight() },
+                            )
+                        }
                     }
                 }
 
@@ -594,6 +575,42 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
+
+                pendingAutomationOffDial?.let { dialManually ->
+                    AlertDialog(
+                        onDismissRequest = { pendingAutomationOffDial = null },
+                        containerColor = colors.card,
+                        titleContentColor = colors.textPrimary,
+                        textContentColor = colors.textSecondary,
+                        title = { Text("Automation is off", style = HandsfreeTypography.Headline) },
+                        text = {
+                            Text(
+                                text = "Turn it on to step through menus automatically.",
+                                style = HandsfreeTypography.Body,
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    pendingAutomationOffDial = null
+                                    openAccessibilitySettings()
+                                },
+                            ) {
+                                Text("Turn on", color = colors.brandPrimary, style = HandsfreeTypography.Title)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = {
+                                    pendingAutomationOffDial = null
+                                    dialManually()
+                                },
+                            ) {
+                                Text("Dial manually", color = colors.textSecondary, style = HandsfreeTypography.Title)
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -626,38 +643,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun saveCapturedFlowLocally(captureFile: File, onJsonReady: (String) -> Unit): String = try {
-        val dump = CaptureJson.decode(captureFile.readText(Charsets.UTF_8))
-        val draft = CaptureToFlowGenerator.generate(dump)
-        onJsonReady(draft.json)
-        "Generated & saving ${draft.stateCount} states (${draft.networkMccMnc})"
-    } catch (e: Exception) {
-        "Failed to generate flow: ${e.message ?: "unknown error"}"
-    }
-
-    private fun generateAndShareFlow(captureFile: File): String = try {
-        val dump = CaptureJson.decode(captureFile.readText(Charsets.UTF_8))
-        val draft = CaptureToFlowGenerator.generate(dump)
-        val flowsDir = File(filesDir, "captures").apply { mkdirs() }
-        val outFile = File(flowsDir, captureFile.nameWithoutExtension + ".fsm.json")
-        outFile.writeText(draft.json, Charsets.UTF_8)
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        startActivity(Intent.createChooser(intent, "Share generated FSM flow"))
-        val unresolved = if (draft.unresolvedMenuStates.isEmpty()) {
-            "all choices resolved"
-        } else {
-            "review states: ${draft.unresolvedMenuStates.joinToString(", ")}"
-        }
-        "Generated ${draft.stateCount} states (${draft.networkMccMnc}) — $unresolved"
-    } catch (e: Exception) {
-        "Failed to generate flow: ${e.message ?: "unknown error"}"
-    }
-
     private fun shareHistoryCsv(entries: List<HistoryEntry>) {
         if (entries.isEmpty()) return
         runCatching {
@@ -671,26 +656,8 @@ class MainActivity : ComponentActivity() {
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            startActivity(Intent.createChooser(intent, "Export Handsfree history CSV"))
+            startActivity(Intent.createChooser(intent, "Export history"))
         }
-    }
-
-    private fun shareSessionLog(lines: List<String>) {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, lines.joinToString("\n"))
-        }
-        startActivity(Intent.createChooser(intent, "Share session log"))
-    }
-
-    private fun shareCapture(file: File) {
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        startActivity(Intent.createChooser(intent, "Share USSD capture"))
     }
 }
 

@@ -9,6 +9,7 @@ import com.handsfree.data.FavoriteRecipient
 import com.handsfree.data.FlowCatalog
 import com.handsfree.data.HandsfreeRepository
 import com.handsfree.data.HistoryEntry
+import com.handsfree.data.HistoryStatus
 import com.handsfree.data.SaveFlowResult
 import com.handsfree.data.toHistoryStatus
 import com.handsfree.exec.FlowUiState
@@ -32,6 +33,19 @@ enum class OnboardingStep {
     SIM_SETUP,
     DISCLOSURE,
 }
+
+data class ActiveFlowSession(
+    val flow: CatalogFlow,
+    val entryCode: String,
+    val isRunning: Boolean,
+    val summary: String = "Running…",
+    val outcomeStatus: HistoryStatus? = null,
+    val receiptText: String? = null,
+    val txId: String? = null,
+    val amountGhs: Double? = null,
+    val feeGhs: Double? = null,
+    val prefillAmountText: String? = null,
+)
 
 data class PreFlightState(
     val flow: CatalogFlow,
@@ -94,20 +108,18 @@ data class HandsfreeUiState(
     val onboardingStep: OnboardingStep = OnboardingStep.WELCOME,
     val flowFilterMccMnc: String? = null,
     val preFlight: PreFlightState? = null,
+    val activeSession: ActiveFlowSession? = null,
     val history: List<HistoryEntry> = emptyList(),
     val savedFlows: List<CatalogFlow> = emptyList(),
     val favorites: List<FavoriteRecipient> = emptyList(),
     val availableSims: List<SimProfile> = emptyList(),
-    val generatedFlowSummary: String? = null,
     val flowLibraryMessage: String? = null,
     val activeFavoritePhone: String? = null,
-    val isCheckingBalance: Boolean = false,
-    val silentBalanceError: String? = null,
 )
 
 /**
- * UDF state holder backed by SQLCipher-encrypted Room persistence ([HandsfreeRepository])
- * when running in production, and usable cleanly with `repository = null` in JVM tests.
+ * UDF state holder owning navigation, pre-flight review, dedicated full-screen
+ * USSD flow session state, encrypted history, saved flows, and favorites.
  */
 class HandsfreeViewModel(
     private val repository: HandsfreeRepository? = null,
@@ -120,6 +132,7 @@ class HandsfreeViewModel(
     private var lastRunFlow: CatalogFlow? = null
     private var lastRunEntry: String = ""
     private var lastRunSimLabel: String? = null
+    private var lastRunAmountPrefill: String? = null
     private var nextHistoryId: Long = 1L
 
     init {
@@ -162,6 +175,8 @@ class HandsfreeViewModel(
         flow: CatalogFlow,
         preferredSimByCarrier: Map<String, Int>,
         prefillPhone: String? = null,
+        prefillEntryCode: String? = null,
+        prefillAmountText: String? = null,
     ) {
         val bestSim = SimRoutingPolicy.chooseBestSim(
             sims = _uiState.value.availableSims,
@@ -179,12 +194,17 @@ class HandsfreeViewModel(
                 }
             }
         }
+        val initialAmount = when {
+            !flow.hasAmountInput -> ""
+            !prefillAmountText.isNullOrBlank() -> prefillAmountText
+            else -> "0.1"
+        }
         _uiState.update {
             it.copy(
                 preFlight = PreFlightState(
                     flow = flow,
-                    entryCode = flow.defaultEntry,
-                    amountText = if (flow.hasAmountInput) "0.1" else "",
+                    entryCode = prefillEntryCode?.takeIf { it.isNotBlank() } ?: flow.defaultEntry,
+                    amountText = initialAmount,
                     variableValues = initialVars,
                     selectedSim = bestSim,
                 )
@@ -225,11 +245,28 @@ class HandsfreeViewModel(
         _uiState.update { it.copy(preFlight = null) }
     }
 
-    fun markRunStarted(flow: CatalogFlow, entryCode: String, simLabel: String? = null) {
+    fun markRunStarted(
+        flow: CatalogFlow,
+        entryCode: String,
+        simLabel: String? = null,
+        amountPrefill: String? = null,
+    ) {
         lastRunFlow = flow
         lastRunEntry = entryCode
         lastRunSimLabel = simLabel
+        lastRunAmountPrefill = amountPrefill
         lastObservedRunning = true
+        _uiState.update {
+            it.copy(
+                activeSession = ActiveFlowSession(
+                    flow = flow,
+                    entryCode = entryCode,
+                    isRunning = true,
+                    summary = "Running…",
+                    prefillAmountText = amountPrefill,
+                )
+            )
+        }
         if (flow.isUserSaved) {
             repository?.let { repo ->
                 viewModelScope.launch { repo.markSavedFlowUsed(flow.id) }
@@ -237,8 +274,8 @@ class HandsfreeViewModel(
         }
     }
 
-    fun setGeneratedFlowSummary(summary: String?) {
-        _uiState.update { it.copy(generatedFlowSummary = summary) }
+    fun dismissSession() {
+        _uiState.update { it.copy(activeSession = null) }
     }
 
     fun clearFlowLibraryMessage() {
@@ -251,7 +288,7 @@ class HandsfreeViewModel(
             val result = repo.saveFlowFromJson(rawJson, source)
             val msg = when (result) {
                 is SaveFlowResult.Success ->
-                    "Saved '${result.flowName}' (${result.stateCount} steps) to My Flows."
+                    "Saved '${result.flowName}'"
                 is SaveFlowResult.Error -> result.message
             }
             _uiState.update { it.copy(flowLibraryMessage = msg) }
@@ -262,7 +299,7 @@ class HandsfreeViewModel(
         val repo = repository ?: return
         viewModelScope.launch {
             repo.deleteSavedFlow(id)
-            _uiState.update { it.copy(flowLibraryMessage = "Removed flow from local library.") }
+            _uiState.update { it.copy(flowLibraryMessage = "Removed flow") }
         }
     }
 
@@ -307,61 +344,22 @@ class HandsfreeViewModel(
         viewModelScope.launch { repo.deleteFavorite(id) }
     }
 
-    fun setCheckingBalance(checking: Boolean) {
-        _uiState.update { it.copy(isCheckingBalance = checking, silentBalanceError = if (checking) null else it.silentBalanceError) }
-    }
-
-    fun setSilentBalanceError(message: String?) {
-        _uiState.update { it.copy(isCheckingBalance = false, silentBalanceError = message) }
-    }
-
-    fun recordSilentResult(
-        label: String,
-        code: String,
-        mccMnc: String,
-        responseText: String,
-        timestampMs: Long,
-        simLabel: String? = null,
-    ) {
-        _uiState.update { it.copy(isCheckingBalance = false, silentBalanceError = null) }
-        val resolved = UssdOutcomeResolver.resolve("Done — $label", responseText)
-        val entry = HistoryEntry(
-            id = nextHistoryId++,
-            flowId = "tier1-${code.filter { it.isDigit() }}",
-            flowTitle = "$label (Silent)",
-            mccMnc = mccMnc,
-            entryCode = code,
-            timestampMs = timestampMs,
-            status = resolved.status.toHistoryStatus(),
-            summary = "Silent query via $code",
-            receiptText = responseText,
-            txId = resolved.txId,
-            amountGhs = resolved.amountGhs,
-            feeGhs = resolved.feeGhs,
-            simLabel = simLabel,
-        )
-        val repo = repository
-        if (repo != null) {
-            viewModelScope.launch { repo.recordHistory(entry) }
-        } else {
-            _uiState.update { it.copy(history = listOf(entry) + it.history) }
-        }
-    }
-
     fun onCoordinatorStateChanged(runnerState: FlowUiState, nowMs: Long = System.currentTimeMillis()) {
         val wasRunning = lastObservedRunning
         lastObservedRunning = runnerState.isRunning
         if (wasRunning && !runnerState.isRunning) {
             val flow = lastRunFlow ?: FlowCatalog.bundled.first()
+            val entryCode = lastRunEntry.ifBlank { flow.defaultEntry }
             val resolved = UssdOutcomeResolver.resolve(runnerState.statusText, runnerState.lastResultText)
+            val status = resolved.status.toHistoryStatus()
             val entry = HistoryEntry(
                 id = nextHistoryId++,
                 flowId = flow.id,
                 flowTitle = flow.title,
                 mccMnc = flow.mccMnc,
-                entryCode = lastRunEntry.ifBlank { flow.defaultEntry },
+                entryCode = entryCode,
                 timestampMs = runnerState.lastResultTimestampMs ?: nowMs,
-                status = resolved.status.toHistoryStatus(),
+                status = status,
                 summary = runnerState.statusText,
                 receiptText = runnerState.lastResultText,
                 txId = resolved.txId,
@@ -369,6 +367,22 @@ class HandsfreeViewModel(
                 feeGhs = resolved.feeGhs,
                 simLabel = lastRunSimLabel,
             )
+            _uiState.update { state ->
+                state.copy(
+                    activeSession = ActiveFlowSession(
+                        flow = flow,
+                        entryCode = entryCode,
+                        isRunning = false,
+                        summary = runnerState.statusText,
+                        outcomeStatus = status,
+                        receiptText = runnerState.lastResultText,
+                        txId = resolved.txId,
+                        amountGhs = resolved.amountGhs,
+                        feeGhs = resolved.feeGhs,
+                        prefillAmountText = lastRunAmountPrefill,
+                    ),
+                )
+            }
             val repo = repository
             if (repo != null) {
                 viewModelScope.launch { repo.recordHistory(entry) }
@@ -377,6 +391,7 @@ class HandsfreeViewModel(
             }
             lastRunFlow = null
             lastRunSimLabel = null
+            lastRunAmountPrefill = null
         }
     }
 
