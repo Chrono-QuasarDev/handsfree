@@ -1,5 +1,6 @@
 package com.handsfree.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,15 +9,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DataUsage
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -25,7 +31,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.handsfree.core.engine.UssdOutcomeResolver
+import com.handsfree.core.engine.UssdOutcomeStatus
 import com.handsfree.data.CatalogFlow
+import com.handsfree.data.FavoriteRecipient
 import com.handsfree.data.FlowCatalog
 import com.handsfree.designsystem.components.CarrierBadge
 import com.handsfree.designsystem.components.HandsfreeCard
@@ -46,15 +55,22 @@ fun HomeScreen(
     automationEnabled: Boolean,
     stepDelayMs: Long,
     runnerState: FlowUiState,
+    savedFlowsCount: Int,
+    favorites: List<FavoriteRecipient>,
+    activeFavoritePhone: String?,
     onFixAutomation: () -> Unit,
     onLaunchFlow: (CatalogFlow) -> Unit,
     onStopFlow: () -> Unit,
+    onPickContact: () -> Unit,
+    onSelectFavorite: (FavoriteRecipient) -> Unit,
+    onClearActiveFavorite: () -> Unit,
     onShareLog: (List<String>) -> Unit,
     onNavigateTab: (AppTab) -> Unit,
 ) {
     val colors = HandsfreeTheme.colors
     val telecel = FlowCatalog.bundled[0]
     val mtn = FlowCatalog.bundled[1]
+    val totalFlows = FlowCatalog.bundled.size + savedFlowsCount
 
     Column(
         modifier = Modifier
@@ -140,8 +156,17 @@ fun HomeScreen(
             }
         }
 
-        // Last receipt card (in-memory, never logged to shareable log)
+        // Last receipt card (in-memory preview + persisted encrypted copy in History)
         runnerState.lastResultText?.let { receipt ->
+            val outcome = UssdOutcomeResolver.resolve(runnerState.statusText, receipt)
+            val (badgeLabel, badgeTone) = when (outcome.status) {
+                UssdOutcomeStatus.CONFIRMED -> "Confirmed" to StatusTone.CONFIRMED
+                UssdOutcomeStatus.FAILED -> "Failed" to StatusTone.ERROR
+                UssdOutcomeStatus.PENDING -> "Pending" to StatusTone.PENDING
+                UssdOutcomeStatus.HALTED -> "Halted" to StatusTone.ERROR
+                UssdOutcomeStatus.STOPPED -> "Stopped" to StatusTone.NEUTRAL
+                UssdOutcomeStatus.UNKNOWN -> "Received" to StatusTone.NEUTRAL
+            }
             val timeLabel = runnerState.lastResultTimestampMs?.let { ts ->
                 DateTimeFormatter.ofPattern("HH:mm:ss")
                     .withZone(ZoneId.systemDefault())
@@ -153,7 +178,7 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StatusBadge(label = "Confirmed", tone = StatusTone.CONFIRMED)
+                    StatusBadge(label = badgeLabel, tone = badgeTone)
                     if (timeLabel != null) {
                         Text(
                             text = timeLabel,
@@ -166,6 +191,69 @@ fun HomeScreen(
                     text = receipt,
                     style = HandsfreeTypography.Body,
                     color = colors.textPrimary,
+                )
+            }
+        }
+
+        // Favorites strip (system contact picker — zero READ_CONTACTS permission)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Favorite recipients",
+                    style = HandsfreeTypography.Title,
+                    color = colors.textPrimary,
+                )
+                if (activeFavoritePhone != null) {
+                    TextButton(onClick = onClearActiveFavorite) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(" Clear", style = HandsfreeTypography.Caption)
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AssistChip(
+                    onClick = onPickContact,
+                    label = { Text("Add contact", style = HandsfreeTypography.Label) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.PersonAdd,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                )
+                favorites.forEach { fav ->
+                    FilterChip(
+                        selected = activeFavoritePhone == fav.phoneNumber,
+                        onClick = { onSelectFavorite(fav) },
+                        label = {
+                            Text(
+                                text = fav.label,
+                                style = HandsfreeTypography.Label,
+                            )
+                        },
+                    )
+                }
+            }
+            if (activeFavoritePhone != null) {
+                Text(
+                    text = "Selected for next flow pre-fill: $activeFavoritePhone",
+                    style = HandsfreeTypography.tabular(HandsfreeTypography.Caption),
+                    color = colors.brandPrimary,
                 )
             }
         }
@@ -205,7 +293,7 @@ fun HomeScreen(
         ) {
             QuickActionTile(
                 title = "All flows",
-                subtitle = "${FlowCatalog.bundled.size} verified",
+                subtitle = "$totalFlows ready",
                 icon = Icons.Rounded.AccountBalanceWallet,
                 accentColor = colors.brandPrimary,
                 onClick = { onNavigateTab(AppTab.FLOWS) },

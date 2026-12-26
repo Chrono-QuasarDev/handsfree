@@ -12,13 +12,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.handsfree.data.FlowCatalog
 import com.handsfree.data.HistoryEntry
 import com.handsfree.data.HistoryStatus
 import com.handsfree.designsystem.components.CarrierBadge
@@ -30,11 +42,18 @@ import com.handsfree.designsystem.theme.HandsfreeTypography
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Composable
-fun HistoryScreen(history: List<HistoryEntry>) {
+fun HistoryScreen(
+    history: List<HistoryEntry>,
+    onExportCsv: () -> Unit,
+    onDeleteEntry: (Long) -> Unit,
+    onClearAll: () -> Unit,
+) {
     val colors = HandsfreeTheme.colors
-    val formatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+    var showClearConfirm by remember { mutableStateOf(false) }
+    val formatter = DateTimeFormatter.ofPattern("MMM d · HH:mm:ss")
         .withZone(ZoneId.systemDefault())
 
     Column(
@@ -45,13 +64,38 @@ fun HistoryScreen(history: List<HistoryEntry>) {
         verticalArrangement = Arrangement.spacedBy(HandsfreeTheme.spacing.md),
     ) {
         Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "History",
+                style = HandsfreeTypography.Display,
+                color = colors.textPrimary,
+            )
+            if (history.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedButton(onClick = onExportCsv) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(" CSV", style = HandsfreeTypography.Label)
+                    }
+                    IconButton(onClick = { showClearConfirm = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteSweep,
+                            contentDescription = "Clear history",
+                            tint = colors.error,
+                        )
+                    }
+                }
+            }
+        }
         Text(
-            text = "History",
-            style = HandsfreeTypography.Display,
-            color = colors.textPrimary,
-        )
-        Text(
-            text = "Session outcomes kept locally in memory. Encrypted persistent ledger arrives in Phase 3.",
+            text = "Encrypted locally with SQLCipher & Android Keystore. Nothing leaves your phone.",
             style = HandsfreeTypography.Body,
             color = colors.textSecondary,
         )
@@ -77,7 +121,7 @@ fun HistoryScreen(history: List<HistoryEntry>) {
                         color = colors.textPrimary,
                     )
                     Text(
-                        text = "Your completed and halted USSD sessions will appear here with timestamps.",
+                        text = "Completed, failed, pending, and halted USSD sessions are stored encrypted here with TxID dedup.",
                         style = HandsfreeTypography.Body,
                         color = colors.textSecondary,
                     )
@@ -87,16 +131,13 @@ fun HistoryScreen(history: List<HistoryEntry>) {
             history.forEach { entry ->
                 val (badgeLabel, tone) = when (entry.status) {
                     HistoryStatus.CONFIRMED -> "Confirmed" to StatusTone.CONFIRMED
+                    HistoryStatus.FAILED -> "Failed" to StatusTone.ERROR
                     HistoryStatus.PENDING -> "Pending" to StatusTone.PENDING
                     HistoryStatus.HALTED -> "Halted" to StatusTone.ERROR
                     HistoryStatus.STOPPED -> "Stopped" to StatusTone.NEUTRAL
+                    HistoryStatus.UNKNOWN -> "Unknown" to StatusTone.NEUTRAL
                 }
-                val carrierLabel = when (entry.mccMnc) {
-                    "620-01" -> "MTN"
-                    "620-02" -> "Telecel"
-                    "620-03" -> "AT"
-                    else -> entry.mccMnc
-                }
+                val carrierLabel = FlowCatalog.shortCarrierLabel(entry.mccMnc)
                 HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -104,7 +145,20 @@ fun HistoryScreen(history: List<HistoryEntry>) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         CarrierBadge(carrierLabel, entry.mccMnc)
-                        StatusBadge(badgeLabel, tone)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            StatusBadge(badgeLabel, tone)
+                            IconButton(
+                                onClick = { onDeleteEntry(entry.id) },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Delete entry",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -120,6 +174,19 @@ fun HistoryScreen(history: List<HistoryEntry>) {
                             text = formatter.format(Instant.ofEpochMilli(entry.timestampMs)),
                             style = HandsfreeTypography.tabular(HandsfreeTypography.Label),
                             color = colors.textSecondary,
+                        )
+                    }
+                    val metaParts = buildList {
+                        entry.amountGhs?.let { add("GHS ${String.format(Locale.US, "%.2f", it)}") }
+                        entry.feeGhs?.let { add("Fee ${String.format(Locale.US, "%.2f", it)}") }
+                        entry.txId?.let { add("TxID $it") }
+                        entry.simLabel?.let { add(it) }
+                    }
+                    if (metaParts.isNotEmpty()) {
+                        Text(
+                            text = metaParts.joinToString(" · "),
+                            style = HandsfreeTypography.tabular(HandsfreeTypography.Caption),
+                            color = colors.brandPrimary,
                         )
                     }
                     Text(
@@ -138,5 +205,35 @@ fun HistoryScreen(history: List<HistoryEntry>) {
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            containerColor = colors.card,
+            title = { Text("Clear encrypted history?", style = HandsfreeTypography.Headline) },
+            text = {
+                Text(
+                    text = "This permanently deletes all ${history.size} local ledger entries from this device.",
+                    style = HandsfreeTypography.Body,
+                    color = colors.textSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirm = false
+                        onClearAll()
+                    }
+                ) {
+                    Text("Clear all", color = colors.error, style = HandsfreeTypography.Title)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text("Cancel", color = colors.textSecondary, style = HandsfreeTypography.Title)
+                }
+            },
+        )
     }
 }
