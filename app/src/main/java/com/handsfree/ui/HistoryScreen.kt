@@ -1,0 +1,142 @@
+package com.handsfree.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.handsfree.data.HistoryEntry
+import com.handsfree.data.HistoryStatus
+import com.handsfree.designsystem.components.CarrierBadge
+import com.handsfree.designsystem.components.HandsfreeCard
+import com.handsfree.designsystem.components.StatusBadge
+import com.handsfree.designsystem.components.StatusTone
+import com.handsfree.designsystem.theme.HandsfreeTheme
+import com.handsfree.designsystem.theme.HandsfreeTypography
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+@Composable
+fun HistoryScreen(history: List<HistoryEntry>) {
+    val colors = HandsfreeTheme.colors
+    val formatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+        .withZone(ZoneId.systemDefault())
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = HandsfreeTheme.spacing.screenPadding)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(HandsfreeTheme.spacing.md),
+    ) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "History",
+            style = HandsfreeTypography.Display,
+            color = colors.textPrimary,
+        )
+        Text(
+            text = "Session outcomes kept locally in memory. Encrypted persistent ledger arrives in Phase 3.",
+            style = HandsfreeTypography.Body,
+            color = colors.textSecondary,
+        )
+
+        if (history.isEmpty()) {
+            HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ReceiptLong,
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(36.dp),
+                    )
+                    Text(
+                        text = "No runs yet",
+                        style = HandsfreeTypography.Title,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = "Your completed and halted USSD sessions will appear here with timestamps.",
+                        style = HandsfreeTypography.Body,
+                        color = colors.textSecondary,
+                    )
+                }
+            }
+        } else {
+            history.forEach { entry ->
+                val (badgeLabel, tone) = when (entry.status) {
+                    HistoryStatus.CONFIRMED -> "Confirmed" to StatusTone.CONFIRMED
+                    HistoryStatus.PENDING -> "Pending" to StatusTone.PENDING
+                    HistoryStatus.HALTED -> "Halted" to StatusTone.ERROR
+                    HistoryStatus.STOPPED -> "Stopped" to StatusTone.NEUTRAL
+                }
+                val carrierLabel = when (entry.mccMnc) {
+                    "620-01" -> "MTN"
+                    "620-02" -> "Telecel"
+                    "620-03" -> "AT"
+                    else -> entry.mccMnc
+                }
+                HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CarrierBadge(carrierLabel, entry.mccMnc)
+                        StatusBadge(badgeLabel, tone)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = entry.flowTitle,
+                            style = HandsfreeTypography.Title,
+                            color = colors.textPrimary,
+                        )
+                        Text(
+                            text = formatter.format(Instant.ofEpochMilli(entry.timestampMs)),
+                            style = HandsfreeTypography.tabular(HandsfreeTypography.Label),
+                            color = colors.textSecondary,
+                        )
+                    }
+                    Text(
+                        text = entry.summary,
+                        style = HandsfreeTypography.Label,
+                        color = colors.textSecondary,
+                    )
+                    entry.receiptText?.let { receipt ->
+                        Text(
+                            text = receipt,
+                            style = HandsfreeTypography.Body,
+                            color = colors.textPrimary,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
