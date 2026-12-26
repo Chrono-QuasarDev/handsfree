@@ -3,6 +3,7 @@ package com.handsfree.capture
 import android.accessibilityservice.AccessibilityService
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import com.handsfree.exec.OemTelephonyPackages
 
 class UssdCaptureService : AccessibilityService() {
 
@@ -15,7 +16,7 @@ class UssdCaptureService : AccessibilityService() {
         if (event == null || !CaptureState.isArmed()) return
 
         val pkg = event.packageName?.toString().orEmpty()
-        if (pkg !in ALLOWED_PACKAGES) {
+        if (pkg !in OemTelephonyPackages.ALLOWED) {
             if (pkg.isNotBlank()) {
                 Log.d(TAG, "Observed non-target package while armed: $pkg")
             }
@@ -52,6 +53,5 @@ class UssdCaptureService : AccessibilityService() {
 
     private companion object {
         const val TAG = "UssdCaptureService"
-        val ALLOWED_PACKAGES = setOf("com.android.phone", "com.android.telephony")
     }
 }

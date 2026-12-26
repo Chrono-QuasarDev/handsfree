@@ -1,0 +1,92 @@
+package com.handsfree.telecom
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class SimRoutingPolicyTest {
+
+    private val mtnSim = SimProfile(
+        slotIndex = 0,
+        subscriptionId = 1,
+        displayName = "MTN",
+        carrierName = "MTN Ghana",
+        mccMnc = "620-01",
+    )
+    private val telecelSim = SimProfile(
+        slotIndex = 1,
+        subscriptionId = 2,
+        displayName = "Telecel",
+        carrierName = "Telecel GH",
+        mccMnc = "620-02",
+    )
+    private val legacyVodafoneSim = SimProfile(
+        slotIndex = 1,
+        subscriptionId = 3,
+        displayName = "SIM 2",
+        carrierName = "Vodafone GH",
+        mccMnc = null,
+    )
+
+    @Test
+    fun emptySimListReturnsNull() {
+        assertNull(SimRoutingPolicy.chooseBestSim(emptyList(), "620-02"))
+    }
+
+    @Test
+    fun preferredSubIdOverridesMccMncMatch() {
+        val chosen = SimRoutingPolicy.chooseBestSim(
+            sims = listOf(mtnSim, telecelSim),
+            targetMccMnc = "620-02",
+            preferredSubId = mtnSim.subscriptionId,
+        )
+        assertEquals(mtnSim, chosen)
+    }
+
+    @Test
+    fun stalePreferredSubIdFallsBackToMccMncMatch() {
+        val chosen = SimRoutingPolicy.chooseBestSim(
+            sims = listOf(mtnSim, telecelSim),
+            targetMccMnc = "620-02",
+            preferredSubId = 99,
+        )
+        assertEquals(telecelSim, chosen)
+    }
+
+    @Test
+    fun matchesCarrierByMccMnc() {
+        val chosen = SimRoutingPolicy.chooseBestSim(
+            sims = listOf(mtnSim, telecelSim),
+            targetMccMnc = "620-02",
+        )
+        assertEquals(telecelSim, chosen)
+    }
+
+    @Test
+    fun matchesLegacyVodafoneKeywordForTelecelWhenMccMncMissing() {
+        val chosen = SimRoutingPolicy.chooseBestSim(
+            sims = listOf(mtnSim, legacyVodafoneSim),
+            targetMccMnc = "620-02",
+        )
+        assertEquals(legacyVodafoneSim, chosen)
+    }
+
+    @Test
+    fun matchesMtnByKeywordWhenMccMncMissing() {
+        val mtnNoCode = mtnSim.copy(mccMnc = null)
+        val chosen = SimRoutingPolicy.chooseBestSim(
+            sims = listOf(telecelSim, mtnNoCode),
+            targetMccMnc = "620-01",
+        )
+        assertEquals(mtnNoCode, chosen)
+    }
+
+    @Test
+    fun unknownCarrierFallsBackToFirstActiveSim() {
+        val chosen = SimRoutingPolicy.chooseBestSim(
+            sims = listOf(mtnSim, telecelSim),
+            targetMccMnc = "620-03",
+        )
+        assertEquals(mtnSim, chosen)
+    }
+}

@@ -297,4 +297,34 @@ class FsmFlowEngineTest {
         val blocked = engine.onScreen(UssdScreen("com.android.phone", "Amount", emptyList(), InputField(false, null)))
         assertTrue(blocked is FsmResult.PausedForGuide && blocked.reason.contains("Refusing retry"))
     }
+
+    @Test
+    fun `partial synonym match enforces token boundaries so 6 MB never matches 56 MB`() {
+        val strictFlow = FsmFlow(
+            id = "strict-size",
+            networkMccMnc = "620-02",
+            name = "Strict Size",
+            entry = "*700#",
+            startState = "bundle",
+            states = listOf(
+                FsmState("bundle", action = FsmAction.SelectOption(listOf("6 MB - 1 day"), "done")),
+                FsmState("done", action = FsmAction.ParseResult()),
+            ),
+        )
+        val menu = UssdScreen(
+            "com.android.phone",
+            "Select preferred bundle",
+            listOf(Option(1, "56 MB - 1 day"), Option(2, "40 MB - No expiry")),
+            InputField(false, null),
+        )
+        assertTrue(FsmFlowEngine(strictFlow).onScreen(menu) is FsmResult.PausedForGuide)
+
+        val dayFlow = strictFlow.copy(
+            states = listOf(
+                FsmState("bundle", action = FsmAction.SelectOption(listOf("1 day"), "done")),
+                FsmState("done", action = FsmAction.ParseResult()),
+            ),
+        )
+        assertEquals(FsmResult.TapOption("bundle", "56 MB - 1 day", 1), FsmFlowEngine(dayFlow).onScreen(menu))
+    }
 }

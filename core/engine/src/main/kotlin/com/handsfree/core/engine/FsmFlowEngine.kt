@@ -247,7 +247,8 @@ class FsmFlowEngine(
         for (synonym in synonyms) {
             val target = normalize(stripNumericPrefix(synonym))
             if (target.isEmpty()) continue
-            val partial = options.filter { normalize(it.label).contains(target) }
+            val boundaryRegex = Regex("(?<![0-9a-zA-Z])${Regex.escape(target)}(?![0-9a-zA-Z])")
+            val partial = options.filter { boundaryRegex.containsMatchIn(normalize(it.label)) }
             if (partial.size == 1) return partial[0]
             if (partial.size > 1) return null
         }
@@ -268,7 +269,7 @@ class FsmFlowEngine(
     }
 
     companion object {
-        private val LEADING_INDEX_REGEX = Regex("^\\s*[0-9#*]{1,3}[.):\\-]?\\s+(?=\\D)")
+        private val LEADING_INDEX_REGEX = Regex("^\\s*(?:[#*]|\\d{1,3}[.):\\-])\\s+(?=\\D)")
         private val MULTI_SPACE_REGEX = Regex("\\s+")
         private val TRAILING_PUNCT_REGEX = Regex("[.,:;!?]+$")
         private val PIN_PHRASE_REGEX = Regex(
