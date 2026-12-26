@@ -26,6 +26,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +73,7 @@ fun HomeScreen(
     onStopFlow: () -> Unit,
     onPickContact: () -> Unit,
     onSelectFavorite: (FavoriteRecipient) -> Unit,
+    onDeleteFavorite: (FavoriteRecipient) -> Unit,
     onClearActiveFavorite: () -> Unit,
     onShareLog: (List<String>) -> Unit,
     onNavigateTab: (AppTab) -> Unit,
@@ -193,6 +195,11 @@ fun HomeScreen(
                         Text("Stop")
                     }
                 }
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = colors.brandPrimary,
+                    trackColor = colors.elevated,
+                )
                 Text(
                     text = runnerState.statusText,
                     style = HandsfreeTypography.Body,
@@ -340,11 +347,27 @@ fun HomeScreen(
                 }
             }
             if (activeFavoritePhone != null) {
-                Text(
-                    text = "Using $activeFavoritePhone",
-                    style = HandsfreeTypography.tabular(HandsfreeTypography.Caption),
-                    color = colors.brandPrimary,
-                )
+                val selectedFav = favorites.firstOrNull { it.phoneNumber == activeFavoritePhone }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Using $activeFavoritePhone",
+                        style = HandsfreeTypography.tabular(HandsfreeTypography.Caption),
+                        color = colors.brandPrimary,
+                    )
+                    if (selectedFav != null) {
+                        TextButton(onClick = { onDeleteFavorite(selectedFav) }) {
+                            Text(
+                                text = "Remove",
+                                style = HandsfreeTypography.Caption,
+                                color = colors.error,
+                            )
+                        }
+                    }
+                }
             }
         }
 

@@ -133,6 +133,7 @@ class MainActivity : ComponentActivity() {
             var showCallRationale by remember { mutableStateOf(false) }
             var showDisclosureReview by remember { mutableStateOf(false) }
             var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+            var pendingAutomationOffDial by remember { mutableStateOf<(() -> Unit)?>(null) }
 
             val darkTheme = when (userPrefs.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -459,6 +460,10 @@ class MainActivity : ComponentActivity() {
                                         contactPickerLauncher.launch(intent)
                                     },
                                     onSelectFavorite = { viewModel.selectFavoriteForNextFlow(it) },
+                                    onDeleteFavorite = { fav ->
+                                        viewModel.deleteFavorite(fav.id)
+                                        viewModel.clearActiveFavorite()
+                                    },
                                     onClearActiveFavorite = { viewModel.clearActiveFavorite() },
                                     onShareLog = { shareSessionLog(it) },
                                     onNavigateTab = { viewModel.selectTab(it) },
@@ -495,6 +500,30 @@ class MainActivity : ComponentActivity() {
                                 )
                                 AppTab.HISTORY -> HistoryScreen(
                                     history = uiState.history,
+                                    isRunning = runnerState.isRunning,
+                                    onRunAgain = { entry ->
+                                        if (entry.flowId.startsWith("tier1-")) {
+                                            val sc = GhanaShortcodes.all.firstOrNull { it.code == entry.entryCode }
+                                                ?: GhanaShortcodes.byId("gh-airtime-balance")
+                                            if (sc != null) {
+                                                viewModel.selectTab(AppTab.HOME)
+                                                runSilentShortcode(sc)
+                                            }
+                                        } else {
+                                            val targetFlow = (FlowCatalog.bundled + uiState.savedFlows)
+                                                .firstOrNull { it.id == entry.flowId }
+                                            if (targetFlow != null) {
+                                                viewModel.openPreFlight(
+                                                    flow = targetFlow,
+                                                    preferredSimByCarrier = userPrefs.preferredSimByCarrier,
+                                                    prefillEntryCode = entry.entryCode,
+                                                    prefillAmountText = entry.amountGhs?.let { amt ->
+                                                        if (amt % 1.0 == 0.0) amt.toInt().toString() else amt.toString()
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    },
                                     onExportCsv = { shareHistoryCsv(uiState.history) },
                                     onDeleteEntry = { viewModel.deleteHistoryEntry(it) },
                                     onClearAll = { viewModel.clearHistory() },
@@ -547,8 +576,15 @@ class MainActivity : ComponentActivity() {
                                 val subId = preFlight.selectedSim?.subscriptionId
                                 val simLabel = preFlight.selectedSim?.label
                                 viewModel.dismissPreFlight()
-                                runWithCallPermission {
-                                    launchCatalogFlow(flow, entry, vars, subId, simLabel)
+                                val proceed: () -> Unit = {
+                                    runWithCallPermission {
+                                        launchCatalogFlow(flow, entry, vars, subId, simLabel)
+                                    }
+                                }
+                                if (automationEnabled) {
+                                    proceed()
+                                } else {
+                                    pendingAutomationOffDial = proceed
                                 }
                             },
                             onDismiss = { viewModel.dismissPreFlight() },
@@ -590,6 +626,42 @@ class MainActivity : ComponentActivity() {
                                 },
                             ) {
                                 Text("Cancel", color = colors.textSecondary, style = HandsfreeTypography.Title)
+                            }
+                        },
+                    )
+                }
+
+                pendingAutomationOffDial?.let { dialManually ->
+                    AlertDialog(
+                        onDismissRequest = { pendingAutomationOffDial = null },
+                        containerColor = colors.card,
+                        titleContentColor = colors.textPrimary,
+                        textContentColor = colors.textSecondary,
+                        title = { Text("Automation is off", style = HandsfreeTypography.Headline) },
+                        text = {
+                            Text(
+                                text = "Turn it on to step through menus automatically.",
+                                style = HandsfreeTypography.Body,
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    pendingAutomationOffDial = null
+                                    openAccessibilitySettings()
+                                },
+                            ) {
+                                Text("Turn on", color = colors.brandPrimary, style = HandsfreeTypography.Title)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = {
+                                    pendingAutomationOffDial = null
+                                    dialManually()
+                                },
+                            ) {
+                                Text("Dial manually", color = colors.textSecondary, style = HandsfreeTypography.Title)
                             }
                         },
                     )

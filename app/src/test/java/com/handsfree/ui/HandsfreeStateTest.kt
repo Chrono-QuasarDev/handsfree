@@ -201,4 +201,19 @@ class HandsfreeStateTest {
         assertEquals(12.50, entry.amountGhs ?: -1.0, 0.001)
         assertEquals("*124#", entry.entryCode)
     }
+
+    @Test
+    fun openPreFlightPrefillsEntryAndAmountForRunAgain() {
+        val vm = HandsfreeViewModel()
+        vm.openPreFlight(
+            flow = telecelFlow,
+            preferredSimByCarrier = emptyMap(),
+            prefillEntryCode = "*700#",
+            prefillAmountText = "5",
+        )
+        val preFlight = vm.uiState.value.preFlight!!
+        assertEquals("*700#", preFlight.entryCode)
+        assertEquals("5", preFlight.amountText)
+        assertTrue(preFlight.canConfirm)
+    }
 }

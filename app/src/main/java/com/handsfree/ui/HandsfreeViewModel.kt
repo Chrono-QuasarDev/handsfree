@@ -162,6 +162,8 @@ class HandsfreeViewModel(
         flow: CatalogFlow,
         preferredSimByCarrier: Map<String, Int>,
         prefillPhone: String? = null,
+        prefillEntryCode: String? = null,
+        prefillAmountText: String? = null,
     ) {
         val bestSim = SimRoutingPolicy.chooseBestSim(
             sims = _uiState.value.availableSims,
@@ -179,12 +181,17 @@ class HandsfreeViewModel(
                 }
             }
         }
+        val initialAmount = when {
+            !flow.hasAmountInput -> ""
+            !prefillAmountText.isNullOrBlank() -> prefillAmountText
+            else -> "0.1"
+        }
         _uiState.update {
             it.copy(
                 preFlight = PreFlightState(
                     flow = flow,
-                    entryCode = flow.defaultEntry,
-                    amountText = if (flow.hasAmountInput) "0.1" else "",
+                    entryCode = prefillEntryCode?.takeIf { it.isNotBlank() } ?: flow.defaultEntry,
+                    amountText = initialAmount,
                     variableValues = initialVars,
                     selectedSim = bestSim,
                 )

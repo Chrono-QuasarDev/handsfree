@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -51,6 +52,8 @@ import java.util.Locale
 @Composable
 fun HistoryScreen(
     history: List<HistoryEntry>,
+    isRunning: Boolean,
+    onRunAgain: (HistoryEntry) -> Unit,
     onExportCsv: () -> Unit,
     onDeleteEntry: (Long) -> Unit,
     onClearAll: () -> Unit,
@@ -210,6 +213,22 @@ fun HistoryScreen(
                             style = HandsfreeTypography.Body,
                             color = colors.textPrimary,
                         )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(
+                            enabled = !isRunning,
+                            onClick = { onRunAgain(entry) },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Replay,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(" Again", style = HandsfreeTypography.Label)
+                        }
                     }
                 }
             }

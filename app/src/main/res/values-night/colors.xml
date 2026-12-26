@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_card_bg">#FF161E1B</color>
+    <color name="widget_card_border">#FF283530</color>
+    <color name="widget_title">#FFE8F0ED</color>
+    <color name="widget_btn_primary_bg">#FF52D6B0</color>
+    <color name="widget_btn_primary_fg">#FF00382B</color>
+    <color name="widget_btn_secondary_bg">#FF1F2A26</color>
+    <color name="widget_btn_secondary_fg">#FFE8F0ED</color>
+</resources>
