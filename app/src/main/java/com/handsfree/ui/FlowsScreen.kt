@@ -94,14 +94,9 @@ fun FlowsScreen(
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
-                Text("  Import JSON", style = HandsfreeTypography.Label)
+                Text("  Import", style = HandsfreeTypography.Label)
             }
         }
-        Text(
-            text = "Verified flows plus your local saved `.fsm.json` library. Zero rebuild needed.",
-            style = HandsfreeTypography.Body,
-            color = colors.textSecondary,
-        )
 
         libraryMessage?.let { msg ->
             HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
@@ -119,7 +114,7 @@ fun FlowsScreen(
                     IconButton(onClick = onDismissLibraryMessage) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Dismiss message",
+                            contentDescription = "Dismiss",
                             tint = colors.textSecondary,
                         )
                     }
@@ -177,7 +172,7 @@ fun FlowsScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Delete saved flow",
+                                    contentDescription = "Delete flow",
                                     tint = colors.error,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -190,18 +185,13 @@ fun FlowsScreen(
                     style = HandsfreeTypography.Headline,
                     color = colors.textPrimary,
                 )
-                Text(
-                    text = flow.description,
-                    style = HandsfreeTypography.Body,
-                    color = colors.textSecondary,
-                )
                 FlowStepStrip(steps = flow.stepsPreview)
                 if (flow.noPinWarning == null) {
-                    PinShieldPill(text = "Stops before any PIN")
+                    PinShieldPill(text = "PIN stays yours")
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 HandsfreePrimaryButton(
-                    text = "Review & Run",
+                    text = "Run",
                     icon = Icons.Rounded.PlayArrow,
                     enabled = !isRunning,
                     onClick = { onLaunchFlow(flow) },
@@ -209,11 +199,11 @@ fun FlowsScreen(
             }
         }
 
-        // Developer capture & auto-FSM generator (debug builds only)
+        // Developer capture tools (debug builds only)
         if (BuildConfig.DEBUG) {
             HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Record new flow (Debug only)",
+                    text = "Record flow (Debug)",
                     style = HandsfreeTypography.Title,
                     color = colors.textPrimary,
                 )
@@ -228,7 +218,7 @@ fun FlowsScreen(
                 ) {
                     Icon(Icons.Rounded.FiberManualRecord, contentDescription = null)
                     Text(
-                        text = if (captureState.isArmed) "  Disarm capture" else "  Arm capture",
+                        text = if (captureState.isArmed) "  Stop capture" else "  Start capture",
                         style = HandsfreeTypography.Title,
                     )
                 }
@@ -240,7 +230,7 @@ fun FlowsScreen(
                     ) {
                         OutlinedButton(onClick = { onSaveCapturedFlow(file) }) {
                             Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("  Save to My Flows")
+                            Text("  Save")
                         }
                         OutlinedButton(onClick = { onShareCapture(file) }) {
                             Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -248,7 +238,7 @@ fun FlowsScreen(
                         }
                         OutlinedButton(onClick = { onGenerateFlow(file) }) {
                             Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("  Share FSM")
+                            Text("  FSM")
                         }
                     }
                 }

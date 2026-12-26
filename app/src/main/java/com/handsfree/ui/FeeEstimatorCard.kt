@@ -72,7 +72,7 @@ fun FeeEstimatorCard(modifier: Modifier = Modifier) {
                         color = colors.textPrimary,
                     )
                     Text(
-                        text = "No E-Levy · post-Apr 2025 tariffs",
+                        text = "No E-Levy",
                         style = HandsfreeTypography.Caption,
                         color = colors.textSecondary,
                     )
@@ -173,7 +173,7 @@ fun FeeEstimatorCard(modifier: Modifier = Modifier) {
                     )
                 }
                 Text(
-                    text = "${estimate.note}. Carrier prompt is always final.",
+                    text = "Estimate only.",
                     style = HandsfreeTypography.Caption,
                     color = colors.textSecondary,
                 )
