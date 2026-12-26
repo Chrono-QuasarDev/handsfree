@@ -178,28 +178,34 @@ class HandsfreeStateTest {
     }
 
     @Test
-    fun silentResultUpdatesHistoryAndClearsError() {
+    fun activeSessionLifecycleAndDirectDialFlows() {
+        assertTrue(FlowCatalog.directCodes.any { it.id == "gh-airtime-balance" && it.defaultEntry == "*124#" })
+        assertTrue(FlowCatalog.allBuiltIn.size > FlowCatalog.bundled.size)
+
         val vm = HandsfreeViewModel()
-        vm.setCheckingBalance(true)
-        assertTrue(vm.uiState.value.isCheckingBalance)
+        vm.markRunStarted(telecelFlow, "*700#", simLabel = "SIM 2 · Telecel", amountPrefill = "1")
+        val running = vm.uiState.value.activeSession
+        assertNotNull(running)
+        assertTrue(running!!.isRunning)
+        assertEquals("1", running.prefillAmountText)
 
-        vm.setSilentBalanceError("Timed out")
-        assertFalse(vm.uiState.value.isCheckingBalance)
-        assertEquals("Timed out", vm.uiState.value.silentBalanceError)
-
-        vm.recordSilentResult(
-            label = "Airtime Bal",
-            code = "*124#",
-            mccMnc = "620-02",
-            responseText = "Your balance is GHS 12.50",
-            timestampMs = 5_000L,
-            simLabel = "SIM 2 · Telecel",
+        vm.onCoordinatorStateChanged(
+            FlowUiState(
+                isRunning = false,
+                statusText = "Done — Telecel Flexi Data completed",
+                lastResultText = "You have purchased 56 MB - 1 day for GHS 1.00. Ref: TLC777888",
+            ),
+            nowMs = 5_000L,
         )
-        assertNull(vm.uiState.value.silentBalanceError)
-        val entry = vm.uiState.value.history.first()
-        assertEquals(HistoryStatus.CONFIRMED, entry.status)
-        assertEquals(12.50, entry.amountGhs ?: -1.0, 0.001)
-        assertEquals("*124#", entry.entryCode)
+        val finished = vm.uiState.value.activeSession
+        assertNotNull(finished)
+        assertFalse(finished!!.isRunning)
+        assertEquals(HistoryStatus.CONFIRMED, finished.outcomeStatus)
+        assertEquals("TLC777888", finished.txId)
+        assertEquals("1", finished.prefillAmountText)
+
+        vm.dismissSession()
+        assertNull(vm.uiState.value.activeSession)
     }
 
     @Test

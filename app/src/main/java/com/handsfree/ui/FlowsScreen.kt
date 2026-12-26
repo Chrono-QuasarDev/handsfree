@@ -14,14 +14,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,43 +31,36 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.handsfree.BuildConfig
-import com.handsfree.capture.CaptureUiState
 import com.handsfree.data.CatalogFlow
 import com.handsfree.data.FlowCatalog
-import com.handsfree.designsystem.components.CarrierBadge
-import com.handsfree.designsystem.components.FlowStepStrip
 import com.handsfree.designsystem.components.HandsfreeCard
-import com.handsfree.designsystem.components.HandsfreePrimaryButton
-import com.handsfree.designsystem.components.PinShieldPill
-import com.handsfree.designsystem.components.StatusBadge
-import com.handsfree.designsystem.components.StatusTone
 import com.handsfree.designsystem.theme.HandsfreeTheme
 import com.handsfree.designsystem.theme.HandsfreeTypography
-import java.io.File
 
+/**
+ * Dedicated page for ALL USSD flows — bundles, menus, balances, numbers, and saved flows.
+ * Uses calm tonal grouped rows with zero capture/debug chrome.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FlowsScreen(
     selectedFilterMccMnc: String?,
     savedFlows: List<CatalogFlow>,
     isRunning: Boolean,
-    captureState: CaptureUiState,
-    generatedSummary: String?,
     libraryMessage: String?,
     onSelectFilter: (String?) -> Unit,
     onLaunchFlow: (CatalogFlow) -> Unit,
     onImportFlowJson: () -> Unit,
     onDeleteSavedFlow: (String) -> Unit,
     onDismissLibraryMessage: () -> Unit,
-    onToggleCapture: () -> Unit,
-    onShareCapture: (File) -> Unit,
-    onGenerateFlow: (File) -> Unit,
-    onSaveCapturedFlow: (File) -> Unit,
 ) {
     val colors = HandsfreeTheme.colors
-    val allFlows = (FlowCatalog.bundled + savedFlows).filter {
+
+    val menuFlows = (FlowCatalog.bundled + savedFlows).filter {
         selectedFilterMccMnc == null || it.mccMnc == selectedFilterMccMnc
+    }
+    val directFlows = FlowCatalog.directCodes.filter {
+        selectedFilterMccMnc == null || it.mccMnc == "all" || it.mccMnc == selectedFilterMccMnc
     }
 
     Column(
@@ -75,7 +68,7 @@ fun FlowsScreen(
             .fillMaxSize()
             .padding(horizontal = HandsfreeTheme.spacing.screenPadding)
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(HandsfreeTheme.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Spacer(modifier = Modifier.height(8.dp))
         Row(
@@ -140,113 +133,58 @@ fun FlowsScreen(
             }
         }
 
-        allFlows.forEach { flow ->
-            HandsfreeCard(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = if (!isRunning) ({ onLaunchFlow(flow) }) else null,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CarrierBadge(flow.networkName, flow.mccMnc)
-                        if (flow.isUserSaved) {
-                            StatusBadge(label = "Saved", tone = StatusTone.CONFIRMED)
-                        }
+        if (menuFlows.isNotEmpty()) {
+            GroupedSection(title = "Services") {
+                menuFlows.forEachIndexed { index, flow ->
+                    val icon = when (flow.mccMnc) {
+                        "620-02" -> Icons.Rounded.Bolt
+                        "620-01" -> Icons.Rounded.DataUsage
+                        else -> Icons.Rounded.PlayArrow
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = flow.defaultEntry,
-                            style = HandsfreeTypography.MonoCode,
-                            color = colors.textSecondary,
-                        )
-                        if (flow.isUserSaved) {
-                            IconButton(
-                                onClick = { onDeleteSavedFlow(flow.id) },
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Delete flow",
-                                    tint = colors.error,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                    GroupedNavRow(
+                        title = flow.title,
+                        subtitle = flow.description,
+                        icon = icon,
+                        iconTint = colors.carrierAccent(flow.mccMnc),
+                        enabled = !isRunning,
+                        showDivider = index < menuFlows.lastIndex,
+                        onClick = { onLaunchFlow(flow) },
+                        trailing = if (flow.isUserSaved) {
+                            {
+                                IconButton(
+                                    onClick = { onDeleteSavedFlow(flow.id) },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Delete flow",
+                                        tint = colors.error,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
-                        }
-                    }
+                        } else null,
+                    )
                 }
-                Text(
-                    text = flow.title,
-                    style = HandsfreeTypography.Headline,
-                    color = colors.textPrimary,
-                )
-                FlowStepStrip(steps = flow.stepsPreview)
-                if (flow.noPinWarning == null) {
-                    PinShieldPill(text = "PIN stays yours")
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                HandsfreePrimaryButton(
-                    text = "Run",
-                    icon = Icons.Rounded.PlayArrow,
-                    enabled = !isRunning,
-                    onClick = { onLaunchFlow(flow) },
-                )
             }
         }
 
-        // Developer capture tools (debug builds only)
-        if (BuildConfig.DEBUG) {
-            HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Record flow (Debug)",
-                    style = HandsfreeTypography.Title,
-                    color = colors.textPrimary,
-                )
-                Text(
-                    text = captureState.statusText,
-                    style = HandsfreeTypography.Label,
-                    color = colors.textSecondary,
-                )
-                OutlinedButton(
-                    onClick = onToggleCapture,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Rounded.FiberManualRecord, contentDescription = null)
-                    Text(
-                        text = if (captureState.isArmed) "  Stop capture" else "  Start capture",
-                        style = HandsfreeTypography.Title,
-                    )
-                }
-                captureState.lastCaptureFile?.let { file ->
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(onClick = { onSaveCapturedFlow(file) }) {
-                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("  Save")
-                        }
-                        OutlinedButton(onClick = { onShareCapture(file) }) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("  Capture")
-                        }
-                        OutlinedButton(onClick = { onGenerateFlow(file) }) {
-                            Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("  FSM")
-                        }
+        if (directFlows.isNotEmpty()) {
+            GroupedSection(title = "Balance & Numbers") {
+                directFlows.forEachIndexed { index, flow ->
+                    val icon = if (flow.id.contains("balance") || flow.id.contains("data")) {
+                        Icons.Rounded.AccountBalanceWallet
+                    } else {
+                        Icons.Rounded.PhoneAndroid
                     }
-                }
-                generatedSummary?.let { msg ->
-                    Text(
-                        text = msg,
-                        style = HandsfreeTypography.Caption,
-                        color = colors.textSecondary,
+                    GroupedNavRow(
+                        title = flow.title,
+                        subtitle = flow.description,
+                        icon = icon,
+                        iconTint = colors.carrierAccent(flow.mccMnc),
+                        enabled = !isRunning,
+                        showDivider = index < directFlows.lastIndex,
+                        onClick = { onLaunchFlow(flow) },
                     )
                 }
             }

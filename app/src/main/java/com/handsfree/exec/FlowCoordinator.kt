@@ -1,7 +1,10 @@
 package com.handsfree.exec
 
+import com.handsfree.core.engine.FsmAction
 import com.handsfree.core.engine.FsmFlow
 import com.handsfree.core.engine.FsmFlowEngine
+import com.handsfree.core.engine.FsmGuards
+import com.handsfree.core.engine.FsmState
 import com.handsfree.core.engine.ParsedFlow
 import com.handsfree.core.parse.ClassifiedScreen
 import com.handsfree.core.parse.ScreenClass
@@ -90,6 +93,29 @@ object FlowCoordinator {
             sessionLog = log,
         )
         return launchRunner(runner, flow.name, entry, nowMs, dialAction)
+    }
+
+    fun startDirect(
+        flowId: String,
+        displayName: String,
+        mccMnc: String,
+        entryCode: String,
+        nowMs: Long = System.currentTimeMillis(),
+        clock: () -> Long = { System.currentTimeMillis() },
+        dialAction: (String) -> Boolean,
+    ): Boolean {
+        val normalizedMccMnc = if (mccMnc.matches(Regex("^[0-9]{3}-[0-9]{2,3}$"))) mccMnc else "620-01"
+        val flow = FsmFlow(
+            id = flowId,
+            networkMccMnc = normalizedMccMnc,
+            name = displayName,
+            entry = entryCode.trim(),
+            category = "query",
+            startState = "result",
+            states = listOf(FsmState(id = "result", action = FsmAction.ParseResult())),
+            guards = FsmGuards(stepTimeoutMs = 30_000L, globalTimeoutMs = 45_000L),
+        )
+        return startFsm(flow = flow, entryOverride = entryCode, nowMs = nowMs, clock = clock, dialAction = dialAction)
     }
 
     private fun launchRunner(
