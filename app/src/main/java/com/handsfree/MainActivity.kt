@@ -2,9 +2,11 @@ package com.handsfree
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
@@ -53,9 +55,13 @@ import com.handsfree.core.parse.CaptureJson
 import com.handsfree.core.parse.CaptureToFlowGenerator
 import com.handsfree.data.AppPreferences
 import com.handsfree.data.CatalogFlow
+import com.handsfree.data.CsvExporter
 import com.handsfree.data.FlowKind
+import com.handsfree.data.HandsfreeRepository
+import com.handsfree.data.HistoryEntry
 import com.handsfree.data.ThemeMode
 import com.handsfree.data.UserPrefs
+import com.handsfree.data.db.HandsfreeDatabase
 import com.handsfree.designsystem.theme.HandsfreeTheme
 import com.handsfree.designsystem.theme.HandsfreeTypography
 import com.handsfree.exec.FlowCoordinator
@@ -82,9 +88,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         CaptureState.init(applicationContext)
         val appPreferences = AppPreferences(applicationContext)
+        val database = HandsfreeDatabase.getInstance(applicationContext)
+        val repository = HandsfreeRepository(database)
 
         setContent {
-            val viewModel: HandsfreeViewModel = viewModel()
+            val viewModel: HandsfreeViewModel = viewModel(factory = HandsfreeViewModel.factory(repository))
             val scope = rememberCoroutineScope()
 
             val userPrefs by appPreferences.prefs.collectAsStateWithLifecycle(initialValue = UserPrefs())
@@ -143,6 +151,47 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val importFlowLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument(),
+            ) { uri ->
+                if (uri != null) {
+                    runCatching {
+                        contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    }.onSuccess { rawJson ->
+                        if (!rawJson.isNullOrBlank()) {
+                            viewModel.saveFlowFromJson(rawJson, source = "USER_IMPORTED")
+                        }
+                    }.onFailure { err ->
+                        viewModel.setGeneratedFlowSummary("Failed to read file: ${err.message ?: "unknown error"}")
+                    }
+                }
+            }
+
+            val contactPickerLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                if (result.resultCode == Activity.RESULT_OK) {
+                    val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+                    val projection = arrayOf(
+                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                        ContactsContract.CommonDataKinds.Phone.NUMBER,
+                    )
+                    runCatching {
+                        contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                                val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                                val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else ""
+                                val number = if (numIdx >= 0) cursor.getString(numIdx).orEmpty() else ""
+                                if (number.isNotBlank()) {
+                                    viewModel.saveFavorite(name, number)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             fun runWithCallPermission(action: () -> Unit) {
                 if (hasCallPermission) {
                     action()
@@ -155,38 +204,65 @@ class MainActivity : ComponentActivity() {
             fun launchCatalogFlow(
                 flow: CatalogFlow,
                 entryCode: String,
-                amountGhs: String,
+                variables: Map<String, String>,
                 subscriptionId: Int?,
+                simLabel: String?,
             ) {
                 val phoneAccountHandle = SimRouter.resolvePhoneAccountHandle(this@MainActivity, subscriptionId)
-                val started = when (flow.kind) {
+                when (flow.kind) {
                     FlowKind.TELECEL_FLEXI_FSM -> when (val result = FlowLoader.loadFsmFromAssets(this@MainActivity)) {
                         is FsmParseResult.Failure -> {
                             val reason = result.errors.joinToString("; ") { "${it.path}: ${it.reason}" }
                             FlowCoordinator.stop("Flow load error: $reason", allowDismiss = false)
-                            false
                         }
-                        is FsmParseResult.Success -> FlowCoordinator.startFsm(
-                            flow = result.flow,
-                            variables = mapOf("amount_ghs" to amountGhs.trim()),
-                            entryOverride = entryCode.trim(),
-                        ) { entry ->
-                            UssdDialer().dial(this@MainActivity, entry, phoneAccountHandle)
+                        is FsmParseResult.Success -> {
+                            val started = FlowCoordinator.startFsm(
+                                flow = result.flow,
+                                variables = variables,
+                                entryOverride = entryCode.trim(),
+                            ) { entry ->
+                                UssdDialer().dial(this@MainActivity, entry, phoneAccountHandle)
+                            }
+                            if (started) viewModel.markRunStarted(flow, entryCode.trim(), simLabel)
                         }
                     }
                     FlowKind.MTN_DATA_BALANCE_LEGACY -> when (val result = FlowLoader.loadFromAssets(this@MainActivity)) {
                         is FlowParseResult.Failure -> {
                             val reason = result.errors.joinToString("; ") { "${it.path}: ${it.reason}" }
                             FlowCoordinator.stop("Flow load error: $reason", allowDismiss = false)
-                            false
                         }
-                        is FlowParseResult.Success -> FlowCoordinator.start(result.flow) { entry ->
-                            UssdDialer().dial(this@MainActivity, entry, phoneAccountHandle)
+                        is FlowParseResult.Success -> {
+                            val started = FlowCoordinator.start(result.flow) { entry ->
+                                UssdDialer().dial(this@MainActivity, entry, phoneAccountHandle)
+                            }
+                            if (started) viewModel.markRunStarted(flow, entryCode.trim(), simLabel)
                         }
                     }
-                }
-                if (started) {
-                    viewModel.markRunStarted(flow, entryCode.trim())
+                    FlowKind.CUSTOM_FSM -> {
+                        scope.launch {
+                            val rawJson = repository.getSavedFlowJson(flow.id)
+                            if (rawJson.isNullOrBlank()) {
+                                FlowCoordinator.stop("Saved flow not found locally.", allowDismiss = false)
+                                return@launch
+                            }
+                            when (val result = FlowLoader.parseFsmJson(rawJson)) {
+                                is FsmParseResult.Failure -> {
+                                    val reason = result.errors.joinToString("; ") { "${it.path}: ${it.reason}" }
+                                    FlowCoordinator.stop("Saved flow error: $reason", allowDismiss = false)
+                                }
+                                is FsmParseResult.Success -> {
+                                    val started = FlowCoordinator.startFsm(
+                                        flow = result.flow,
+                                        variables = variables,
+                                        entryOverride = entryCode.trim(),
+                                    ) { entry ->
+                                        UssdDialer().dial(this@MainActivity, entry, phoneAccountHandle)
+                                    }
+                                    if (started) viewModel.markRunStarted(flow, entryCode.trim(), simLabel)
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -260,23 +336,42 @@ class MainActivity : ComponentActivity() {
                                     automationEnabled = automationEnabled,
                                     stepDelayMs = userPrefs.stepDelayMs,
                                     runnerState = runnerState,
+                                    savedFlowsCount = uiState.savedFlows.size,
+                                    favorites = uiState.favorites,
+                                    activeFavoritePhone = uiState.activeFavoritePhone,
                                     onFixAutomation = { openAccessibilitySettings() },
                                     onLaunchFlow = { flow ->
                                         viewModel.openPreFlight(flow, userPrefs.preferredSimByCarrier)
                                     },
                                     onStopFlow = { FlowCoordinator.stop() },
+                                    onPickContact = {
+                                        val intent = Intent(
+                                            Intent.ACTION_PICK,
+                                            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                                        )
+                                        contactPickerLauncher.launch(intent)
+                                    },
+                                    onSelectFavorite = { viewModel.selectFavoriteForNextFlow(it) },
+                                    onClearActiveFavorite = { viewModel.clearActiveFavorite() },
                                     onShareLog = { shareSessionLog(it) },
                                     onNavigateTab = { viewModel.selectTab(it) },
                                 )
                                 AppTab.FLOWS -> FlowsScreen(
                                     selectedFilterMccMnc = uiState.flowFilterMccMnc,
+                                    savedFlows = uiState.savedFlows,
                                     isRunning = runnerState.isRunning,
                                     captureState = captureState,
                                     generatedSummary = uiState.generatedFlowSummary,
+                                    libraryMessage = uiState.flowLibraryMessage,
                                     onSelectFilter = { viewModel.setFlowFilter(it) },
                                     onLaunchFlow = { flow ->
                                         viewModel.openPreFlight(flow, userPrefs.preferredSimByCarrier)
                                     },
+                                    onImportFlowJson = {
+                                        importFlowLauncher.launch(arrayOf("application/json", "*/*"))
+                                    },
+                                    onDeleteSavedFlow = { viewModel.deleteSavedFlow(it) },
+                                    onDismissLibraryMessage = { viewModel.clearFlowLibraryMessage() },
                                     onToggleCapture = {
                                         if (captureState.isArmed) CaptureState.disarm() else CaptureState.arm()
                                     },
@@ -284,8 +379,19 @@ class MainActivity : ComponentActivity() {
                                     onGenerateFlow = { file ->
                                         viewModel.setGeneratedFlowSummary(generateAndShareFlow(file))
                                     },
+                                    onSaveCapturedFlow = { file ->
+                                        val summary = saveCapturedFlowLocally(file) { rawJson ->
+                                            viewModel.saveFlowFromJson(rawJson, source = "USER_CAPTURED")
+                                        }
+                                        viewModel.setGeneratedFlowSummary(summary)
+                                    },
                                 )
-                                AppTab.HISTORY -> HistoryScreen(history = uiState.history)
+                                AppTab.HISTORY -> HistoryScreen(
+                                    history = uiState.history,
+                                    onExportCsv = { shareHistoryCsv(uiState.history) },
+                                    onDeleteEntry = { viewModel.deleteHistoryEntry(it) },
+                                    onClearAll = { viewModel.clearHistory() },
+                                )
                                 AppTab.SETTINGS -> SettingsScreen(
                                     automationEnabled = automationEnabled,
                                     userPrefs = userPrefs,
@@ -318,6 +424,9 @@ class MainActivity : ComponentActivity() {
                             isRunning = runnerState.isRunning,
                             onEntryChange = { viewModel.updatePreFlightEntry(it) },
                             onAmountChange = { viewModel.updatePreFlightAmount(it) },
+                            onVariableChange = { name, value ->
+                                viewModel.updatePreFlightVariable(name, value)
+                            },
                             onSimSelect = { viewModel.updatePreFlightSim(it) },
                             onStepDelayChange = { delayMs ->
                                 UssdExecutorService.stepDelayMs = delayMs
@@ -326,11 +435,12 @@ class MainActivity : ComponentActivity() {
                             onConfirm = {
                                 val flow = preFlight.flow
                                 val entry = preFlight.entryCode.trim()
-                                val amount = preFlight.amountText.trim()
+                                val vars = preFlight.resolvedVariables()
                                 val subId = preFlight.selectedSim?.subscriptionId
+                                val simLabel = preFlight.selectedSim?.label
                                 viewModel.dismissPreFlight()
                                 runWithCallPermission {
-                                    launchCatalogFlow(flow, entry, amount, subId)
+                                    launchCatalogFlow(flow, entry, vars, subId, simLabel)
                                 }
                             },
                             onDismiss = { viewModel.dismissPreFlight() },
@@ -398,6 +508,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun saveCapturedFlowLocally(captureFile: File, onJsonReady: (String) -> Unit): String = try {
+        val dump = CaptureJson.decode(captureFile.readText(Charsets.UTF_8))
+        val draft = CaptureToFlowGenerator.generate(dump)
+        onJsonReady(draft.json)
+        "Generated & saving ${draft.stateCount} states (${draft.networkMccMnc})"
+    } catch (e: Exception) {
+        "Failed to generate flow: ${e.message ?: "unknown error"}"
+    }
+
     private fun generateAndShareFlow(captureFile: File): String = try {
         val dump = CaptureJson.decode(captureFile.readText(Charsets.UTF_8))
         val draft = CaptureToFlowGenerator.generate(dump)
@@ -419,6 +538,23 @@ class MainActivity : ComponentActivity() {
         "Generated ${draft.stateCount} states (${draft.networkMccMnc}) — $unresolved"
     } catch (e: Exception) {
         "Failed to generate flow: ${e.message ?: "unknown error"}"
+    }
+
+    private fun shareHistoryCsv(entries: List<HistoryEntry>) {
+        if (entries.isEmpty()) return
+        runCatching {
+            val csv = CsvExporter.exportHistory(entries)
+            val exportDir = File(filesDir, "exports").apply { mkdirs() }
+            val outFile = File(exportDir, "handsfree-history.csv")
+            outFile.writeText(csv, Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/csv"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "Export Handsfree history CSV"))
+        }
     }
 
     private fun shareSessionLog(lines: List<String>) {

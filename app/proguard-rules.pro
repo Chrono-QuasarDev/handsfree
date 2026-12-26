@@ -31,3 +31,8 @@
     public static int v(...);
     public static int d(...);
 }
+
+# Preserve SQLCipher native bridge classes
+-keep class net.zetetic.** { *; }
+-dontwarn net.zetetic.**
+

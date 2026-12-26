@@ -259,6 +259,11 @@ fun SettingsScreen(
                 title = "Backups disabled (allowBackup=false)",
                 subtitle = "Session data and preferences are excluded from cloud backups.",
             )
+            InfoRow(
+                icon = Icons.Rounded.Lock,
+                title = "AES-256 encrypted ledger & flows",
+                subtitle = "History, saved flows, and favorites use SQLCipher with a Keystore-wrapped key.",
+            )
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 4.dp),
                 color = colors.cardBorder,

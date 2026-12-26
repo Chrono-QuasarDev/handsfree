@@ -1,5 +1,10 @@
 package com.handsfree.ui
 
+import com.handsfree.core.engine.FsmAction
+import com.handsfree.core.engine.FsmFlow
+import com.handsfree.core.engine.FsmState
+import com.handsfree.core.engine.FlowVariable
+import com.handsfree.data.FavoriteRecipient
 import com.handsfree.data.FlowCatalog
 import com.handsfree.data.HistoryStatus
 import com.handsfree.exec.FlowUiState
@@ -39,6 +44,53 @@ class HandsfreeStateTest {
     }
 
     @Test
+    fun customFsmFlowValidatesPatternVariablesAndPrefillsFavoritePhone() {
+        val customFsm = FsmFlow(
+            id = "custom-send-test",
+            networkMccMnc = "620-01",
+            name = "Custom Send",
+            entry = "*170#",
+            variables = mapOf(
+                "recipient_phone" to FlowVariable(
+                    type = "phone",
+                    label = "Recipient Phone",
+                    pattern = "^0\\d{9}$",
+                    required = true,
+                ),
+                "amount_ghs" to FlowVariable(
+                    type = "decimal",
+                    label = "Amount",
+                    min = 1.0,
+                    max = 500.0,
+                    required = true,
+                ),
+            ),
+            startState = "s1",
+            states = listOf(
+                FsmState("s1", action = FsmAction.InputVar("recipient_phone", "s2")),
+                FsmState("s2", action = FsmAction.StopForPin("Enter PIN")),
+            ),
+        )
+        val catalogFlow = FlowCatalog.fromSavedFsm(customFsm)
+        assertTrue(catalogFlow.isUserSaved)
+        assertNull(catalogFlow.noPinWarning)
+
+        val vm = HandsfreeViewModel()
+        vm.selectFavoriteForNextFlow(
+            FavoriteRecipient(id = 1L, label = "Ama", phoneNumber = "0241234567", lastUsedAtMs = 1L)
+        )
+        vm.openPreFlight(catalogFlow, emptyMap())
+        val preFlight = vm.uiState.value.preFlight!!
+        assertEquals("0241234567", preFlight.variableValues["recipient_phone"])
+        assertFalse(preFlight.canConfirm) // default amount 0.1 < min 1.0
+
+        vm.updatePreFlightAmount("10.0")
+        assertTrue(vm.uiState.value.preFlight!!.canConfirm)
+        assertEquals("0241234567", vm.uiState.value.preFlight!!.resolvedVariables()["recipient_phone"])
+        assertEquals("10.0", vm.uiState.value.preFlight!!.resolvedVariables()["amount_ghs"])
+    }
+
+    @Test
     fun viewModelTransitionsTabsFilterAndOnboarding() {
         val vm = HandsfreeViewModel()
         assertEquals(AppTab.HOME, vm.uiState.value.activeTab)
@@ -72,15 +124,15 @@ class HandsfreeStateTest {
     }
 
     @Test
-    fun coordinatorTransitionsRecordConfirmedHaltedAndStoppedHistory() {
+    fun coordinatorTransitionsUseOutcomeResolverForHonestLedgerEntries() {
         val vm = HandsfreeViewModel()
 
-        vm.markRunStarted(telecelFlow, "*700#")
+        vm.markRunStarted(telecelFlow, "*700#", simLabel = "SIM 2 · Telecel")
         vm.onCoordinatorStateChanged(
             FlowUiState(
                 isRunning = false,
                 statusText = "Done — Telecel Flexi Data completed",
-                lastResultText = "Bundle purchased successfully",
+                lastResultText = "You have purchased 56 MB - 1 day for GHS 1.00. Ref: TLC445566",
                 lastResultTimestampMs = 1_000L,
             ),
             nowMs = 1_000L,
@@ -88,8 +140,20 @@ class HandsfreeStateTest {
         val confirmed = vm.uiState.value.history.firstOrNull()
         assertNotNull(confirmed)
         assertEquals(HistoryStatus.CONFIRMED, confirmed?.status)
-        assertEquals("Bundle purchased successfully", confirmed?.receiptText)
-        assertEquals(1_000L, confirmed?.timestampMs)
+        assertEquals("TLC445566", confirmed?.txId)
+        assertEquals(1.00, confirmed?.amountGhs ?: -1.0, 0.001)
+        assertEquals("SIM 2 · Telecel", confirmed?.simLabel)
+
+        vm.markRunStarted(telecelFlow, "*700#")
+        vm.onCoordinatorStateChanged(
+            FlowUiState(
+                isRunning = false,
+                statusText = "Done — Telecel Flexi Data completed",
+                lastResultText = "Insufficient balance to complete request.",
+            ),
+            nowMs = 1_500L,
+        )
+        assertEquals(HistoryStatus.FAILED, vm.uiState.value.history.first().status)
 
         vm.markRunStarted(telecelFlow, "*700#")
         vm.onCoordinatorStateChanged(
@@ -104,6 +168,12 @@ class HandsfreeStateTest {
             nowMs = 3_000L,
         )
         assertEquals(HistoryStatus.STOPPED, vm.uiState.value.history.first().status)
+        assertEquals(4, vm.uiState.value.history.size)
+
+        val firstId = vm.uiState.value.history.first().id
+        vm.deleteHistoryEntry(firstId)
         assertEquals(3, vm.uiState.value.history.size)
+        vm.clearHistory()
+        assertTrue(vm.uiState.value.history.isEmpty())
     }
 }

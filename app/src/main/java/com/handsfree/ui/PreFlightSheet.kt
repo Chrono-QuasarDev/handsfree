@@ -48,6 +48,7 @@ fun PreFlightSheet(
     isRunning: Boolean,
     onEntryChange: (String) -> Unit,
     onAmountChange: (String) -> Unit,
+    onVariableChange: (String, String) -> Unit,
     onSimSelect: (SimProfile?) -> Unit,
     onStepDelayChange: (Long) -> Unit,
     onConfirm: () -> Unit,
@@ -157,6 +158,34 @@ fun PreFlightSheet(
                     keyboardType = KeyboardType.Decimal,
                 )
             }
+
+            flow.variables
+                .filterNot { PreFlightState.isAmountField(it.name, it.type) }
+                .forEach { field ->
+                    val raw = state.variableValues[field.name].orEmpty()
+                    val isPhoneLike = field.name.contains("phone", ignoreCase = true) ||
+                        field.name.contains("recipient", ignoreCase = true) ||
+                        field.name.contains("number", ignoreCase = true)
+                    val isValid = if (raw.trim().isEmpty()) {
+                        !field.required
+                    } else {
+                        field.pattern?.let { p ->
+                            runCatching { Regex(p).matches(raw.trim()) }.getOrDefault(false)
+                        } ?: true
+                    }
+                    IncognitoInput(
+                        value = raw,
+                        onValueChange = { onVariableChange(field.name, it) },
+                        label = field.label,
+                        supportingText = if (isValid) {
+                            if (field.required) "Required for this flow." else "Optional."
+                        } else {
+                            "Invalid value for ${field.label}."
+                        },
+                        isError = !isValid,
+                        keyboardType = if (isPhoneLike) KeyboardType.Phone else KeyboardType.Text,
+                    )
+                }
 
             if (availableSims.isNotEmpty()) {
                 Text(
