@@ -18,10 +18,12 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -31,11 +33,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.handsfree.core.engine.GhanaShortcodes
+import com.handsfree.core.engine.Tier1Shortcode
 import com.handsfree.core.engine.UssdOutcomeResolver
 import com.handsfree.core.engine.UssdOutcomeStatus
+import com.handsfree.data.CachedBalance
 import com.handsfree.data.CatalogFlow
 import com.handsfree.data.FavoriteRecipient
 import com.handsfree.data.FlowCatalog
+import com.handsfree.data.RelativeTimeFormatter
 import com.handsfree.designsystem.components.CarrierBadge
 import com.handsfree.designsystem.components.HandsfreeCard
 import com.handsfree.designsystem.components.PinShieldPill
@@ -58,7 +64,11 @@ fun HomeScreen(
     savedFlowsCount: Int,
     favorites: List<FavoriteRecipient>,
     activeFavoritePhone: String?,
+    lastBalance: CachedBalance?,
+    isCheckingBalance: Boolean,
+    silentBalanceError: String?,
     onFixAutomation: () -> Unit,
+    onRunSilentShortcode: (Tier1Shortcode) -> Unit,
     onLaunchFlow: (CatalogFlow) -> Unit,
     onStopFlow: () -> Unit,
     onPickContact: () -> Unit,
@@ -102,6 +112,89 @@ fun HomeScreen(
                 isReady = automationEnabled,
                 onClick = onFixAutomation,
             )
+        }
+
+        // Tier 1 Silent Balance Strip (no Accessibility required!)
+        HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Instant check",
+                        style = HandsfreeTypography.Title,
+                        color = colors.textPrimary,
+                    )
+                    StatusBadge(label = "Silent", tone = StatusTone.CONFIRMED)
+                }
+                if (isCheckingBalance) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.brandPrimary,
+                    )
+                } else if (lastBalance != null) {
+                    Text(
+                        text = RelativeTimeFormatter.formatAge(lastBalance.timestampMs),
+                        style = HandsfreeTypography.tabular(HandsfreeTypography.Caption),
+                        color = colors.textSecondary,
+                    )
+                }
+            }
+
+            if (lastBalance != null) {
+                Text(
+                    text = "${lastBalance.label} (${lastBalance.code}): ${lastBalance.text}",
+                    style = HandsfreeTypography.Body,
+                    color = colors.textPrimary,
+                )
+            } else {
+                Text(
+                    text = "Check airtime, data balance, or your number silently via Android's USSD API — no Accessibility needed.",
+                    style = HandsfreeTypography.Label,
+                    color = colors.textSecondary,
+                )
+            }
+
+            silentBalanceError?.let { err ->
+                Text(
+                    text = err,
+                    style = HandsfreeTypography.Caption,
+                    color = colors.error,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GhanaShortcodes.all.forEach { shortcode ->
+                    AssistChip(
+                        enabled = !isCheckingBalance,
+                        onClick = { onRunSilentShortcode(shortcode) },
+                        label = {
+                            Text(
+                                text = "${shortcode.label} ${shortcode.code}",
+                                style = HandsfreeTypography.tabular(HandsfreeTypography.Caption),
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        },
+                    )
+                }
+            }
         }
 
         // Carrier overview card
@@ -308,6 +401,9 @@ fun HomeScreen(
                 modifier = Modifier.weight(1f),
             )
         }
+
+        // Post-E-Levy MoMo Fee Estimator
+        FeeEstimatorCard()
 
         // Privacy-safe session log preview
         if (runnerState.logLines.isNotEmpty()) {

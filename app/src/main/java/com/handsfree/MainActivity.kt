@@ -51,11 +51,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.handsfree.capture.CaptureState
 import com.handsfree.core.engine.FlowParseResult
 import com.handsfree.core.engine.FsmParseResult
+import com.handsfree.core.engine.GhanaShortcodes
+import com.handsfree.core.engine.Tier1Shortcode
 import com.handsfree.core.parse.CaptureJson
 import com.handsfree.core.parse.CaptureToFlowGenerator
 import com.handsfree.data.AppPreferences
 import com.handsfree.data.CatalogFlow
 import com.handsfree.data.CsvExporter
+import com.handsfree.data.FlowCatalog
 import com.handsfree.data.FlowKind
 import com.handsfree.data.HandsfreeRepository
 import com.handsfree.data.HistoryEntry
@@ -68,7 +71,10 @@ import com.handsfree.exec.FlowCoordinator
 import com.handsfree.exec.FlowLoader
 import com.handsfree.exec.UssdDialer
 import com.handsfree.exec.UssdExecutorService
+import com.handsfree.telecom.SilentUssdClient
+import com.handsfree.telecom.SilentUssdResult
 import com.handsfree.telecom.SimRouter
+import com.handsfree.telecom.SimRoutingPolicy
 import com.handsfree.ui.AppTab
 import com.handsfree.ui.FlowsScreen
 import com.handsfree.ui.HandsfreeViewModel
@@ -78,15 +84,31 @@ import com.handsfree.ui.OnboardingHost
 import com.handsfree.ui.OnboardingStep
 import com.handsfree.ui.PreFlightSheet
 import com.handsfree.ui.SettingsScreen
+import com.handsfree.widget.WidgetAction
+import com.handsfree.widget.WidgetActionRouter
 import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val pendingWidgetAction = MutableStateFlow<WidgetAction?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingWidgetAction.value = WidgetActionRouter.parse(
+            intent.getStringExtra(WidgetActionRouter.EXTRA_WIDGET_ACTION),
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         CaptureState.init(applicationContext)
+        pendingWidgetAction.value = WidgetActionRouter.parse(
+            intent?.getStringExtra(WidgetActionRouter.EXTRA_WIDGET_ACTION),
+        )
         val appPreferences = AppPreferences(applicationContext)
         val database = HandsfreeDatabase.getInstance(applicationContext)
         val repository = HandsfreeRepository(database)
@@ -99,6 +121,7 @@ class MainActivity : ComponentActivity() {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val captureState by CaptureState.state.collectAsStateWithLifecycle()
             val runnerState by FlowCoordinator.state.collectAsStateWithLifecycle()
+            val widgetAction by pendingWidgetAction.collectAsStateWithLifecycle()
 
             var automationEnabled by remember { mutableStateOf(isAutomationServiceEnabled()) }
             var hasCallPermission by remember { mutableStateOf(hasCallPhonePermission()) }
@@ -198,6 +221,68 @@ class MainActivity : ComponentActivity() {
                 } else {
                     pendingAction = action
                     showCallRationale = true
+                }
+            }
+
+            fun runSilentShortcode(shortcode: Tier1Shortcode) {
+                runWithCallPermission {
+                    val targetMccMnc = shortcode.mccMnc ?: "620-01"
+                    val bestSim = SimRoutingPolicy.chooseBestSim(
+                        sims = uiState.availableSims,
+                        targetMccMnc = targetMccMnc,
+                        preferredSubId = userPrefs.preferredSimByCarrier[targetMccMnc],
+                    )
+                    viewModel.setCheckingBalance(true)
+                    scope.launch {
+                        when (
+                            val result = SilentUssdClient.sendRequest(
+                                context = this@MainActivity,
+                                ussdCode = shortcode.code,
+                                subscriptionId = bestSim?.subscriptionId,
+                            )
+                        ) {
+                            is SilentUssdResult.Success -> {
+                                appPreferences.saveLastBalance(
+                                    label = shortcode.label,
+                                    code = result.code,
+                                    text = result.responseText,
+                                    timestampMs = result.timestampMs,
+                                )
+                                viewModel.recordSilentResult(
+                                    label = shortcode.label,
+                                    code = result.code,
+                                    mccMnc = bestSim?.mccMnc ?: shortcode.mccMnc ?: "620-01",
+                                    responseText = result.responseText,
+                                    timestampMs = result.timestampMs,
+                                    simLabel = bestSim?.label,
+                                )
+                            }
+                            is SilentUssdResult.Failure -> {
+                                viewModel.setSilentBalanceError(result.reason)
+                            }
+                        }
+                    }
+                }
+            }
+
+            LaunchedEffect(widgetAction, userPrefs.onboardingCompleted) {
+                val action = widgetAction ?: return@LaunchedEffect
+                if (!userPrefs.onboardingCompleted) return@LaunchedEffect
+                pendingWidgetAction.value = null
+                viewModel.selectTab(AppTab.HOME)
+                when (action) {
+                    WidgetAction.OPEN_TELECEL_FLEXI ->
+                        FlowCatalog.byId("telecel-gh-buy-flexi-data")?.let {
+                            viewModel.openPreFlight(it, userPrefs.preferredSimByCarrier)
+                        }
+                    WidgetAction.OPEN_MTN_DATA_BALANCE ->
+                        FlowCatalog.byId("mtn-gh-data-balance")?.let {
+                            viewModel.openPreFlight(it, userPrefs.preferredSimByCarrier)
+                        }
+                    WidgetAction.CHECK_AIRTIME_BALANCE ->
+                        GhanaShortcodes.byId("gh-airtime-balance")?.let {
+                            runSilentShortcode(it)
+                        }
                 }
             }
 
@@ -339,7 +424,11 @@ class MainActivity : ComponentActivity() {
                                     savedFlowsCount = uiState.savedFlows.size,
                                     favorites = uiState.favorites,
                                     activeFavoritePhone = uiState.activeFavoritePhone,
+                                    lastBalance = userPrefs.lastBalance,
+                                    isCheckingBalance = uiState.isCheckingBalance,
+                                    silentBalanceError = uiState.silentBalanceError,
                                     onFixAutomation = { openAccessibilitySettings() },
+                                    onRunSilentShortcode = { shortcode -> runSilentShortcode(shortcode) },
                                     onLaunchFlow = { flow ->
                                         viewModel.openPreFlight(flow, userPrefs.preferredSimByCarrier)
                                     },

@@ -22,6 +22,13 @@ enum class ThemeMode {
     DARK,
 }
 
+data class CachedBalance(
+    val label: String,
+    val code: String,
+    val text: String,
+    val timestampMs: Long,
+)
+
 data class UserPrefs(
     val onboardingCompleted: Boolean = false,
     val disclosureAccepted: Boolean = false,
@@ -29,6 +36,7 @@ data class UserPrefs(
     val highContrastMode: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val preferredSimByCarrier: Map<String, Int> = emptyMap(),
+    val lastBalance: CachedBalance? = null,
 )
 
 /**
@@ -46,6 +54,18 @@ class AppPreferences(private val context: Context) {
             p[KEY_SIM_TELECEL]?.let { put("620-02", it) }
             p[KEY_SIM_AT]?.let { put("620-03", it) }
         }
+        val balanceText = p[KEY_BALANCE_TEXT]
+        val balanceTs = p[KEY_BALANCE_TS]
+        val cachedBalance = if (!balanceText.isNullOrBlank() && balanceTs != null && balanceTs > 0L) {
+            CachedBalance(
+                label = p[KEY_BALANCE_LABEL].orEmpty().ifBlank { "Balance" },
+                code = p[KEY_BALANCE_CODE].orEmpty().ifBlank { "*124#" },
+                text = balanceText,
+                timestampMs = balanceTs,
+            )
+        } else {
+            null
+        }
         UserPrefs(
             onboardingCompleted = p[KEY_ONBOARDING_DONE] ?: false,
             disclosureAccepted = p[KEY_DISCLOSURE_ACCEPTED] ?: false,
@@ -53,6 +73,7 @@ class AppPreferences(private val context: Context) {
             highContrastMode = p[KEY_HIGH_CONTRAST] ?: false,
             themeMode = theme,
             preferredSimByCarrier = simPrefs,
+            lastBalance = cachedBalance,
         )
     }
 
@@ -88,6 +109,15 @@ class AppPreferences(private val context: Context) {
         }
     }
 
+    suspend fun saveLastBalance(label: String, code: String, text: String, timestampMs: Long) {
+        context.handsfreeDataStore.edit { prefs ->
+            prefs[KEY_BALANCE_LABEL] = label
+            prefs[KEY_BALANCE_CODE] = code
+            prefs[KEY_BALANCE_TEXT] = text
+            prefs[KEY_BALANCE_TS] = timestampMs
+        }
+    }
+
     private companion object {
         val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val KEY_DISCLOSURE_ACCEPTED = booleanPreferencesKey("disclosure_accepted")
@@ -97,5 +127,9 @@ class AppPreferences(private val context: Context) {
         val KEY_SIM_MTN = intPreferencesKey("sim_mtn")
         val KEY_SIM_TELECEL = intPreferencesKey("sim_telecel")
         val KEY_SIM_AT = intPreferencesKey("sim_at")
+        val KEY_BALANCE_LABEL = stringPreferencesKey("balance_label")
+        val KEY_BALANCE_CODE = stringPreferencesKey("balance_code")
+        val KEY_BALANCE_TEXT = stringPreferencesKey("balance_text")
+        val KEY_BALANCE_TS = longPreferencesKey("balance_ts")
     }
 }

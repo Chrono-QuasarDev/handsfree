@@ -25,6 +25,7 @@
 # Preserve Android entry points
 -keep public class com.handsfree.MainActivity extends androidx.activity.ComponentActivity
 -keep public class com.handsfree.exec.UssdExecutorService extends android.accessibilityservice.AccessibilityService
+-keep public class com.handsfree.widget.HandsfreeWidgetProvider extends android.appwidget.AppWidgetProvider
 
 # Strip verbose and debug logs in release builds
 -assumenosideeffects class android.util.Log {

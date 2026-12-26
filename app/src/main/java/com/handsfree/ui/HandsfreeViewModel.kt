@@ -101,6 +101,8 @@ data class HandsfreeUiState(
     val generatedFlowSummary: String? = null,
     val flowLibraryMessage: String? = null,
     val activeFavoritePhone: String? = null,
+    val isCheckingBalance: Boolean = false,
+    val silentBalanceError: String? = null,
 )
 
 /**
@@ -303,6 +305,47 @@ class HandsfreeViewModel(
     fun deleteFavorite(id: Long) {
         val repo = repository ?: return
         viewModelScope.launch { repo.deleteFavorite(id) }
+    }
+
+    fun setCheckingBalance(checking: Boolean) {
+        _uiState.update { it.copy(isCheckingBalance = checking, silentBalanceError = if (checking) null else it.silentBalanceError) }
+    }
+
+    fun setSilentBalanceError(message: String?) {
+        _uiState.update { it.copy(isCheckingBalance = false, silentBalanceError = message) }
+    }
+
+    fun recordSilentResult(
+        label: String,
+        code: String,
+        mccMnc: String,
+        responseText: String,
+        timestampMs: Long,
+        simLabel: String? = null,
+    ) {
+        _uiState.update { it.copy(isCheckingBalance = false, silentBalanceError = null) }
+        val resolved = UssdOutcomeResolver.resolve("Done — $label", responseText)
+        val entry = HistoryEntry(
+            id = nextHistoryId++,
+            flowId = "tier1-${code.filter { it.isDigit() }}",
+            flowTitle = "$label (Silent)",
+            mccMnc = mccMnc,
+            entryCode = code,
+            timestampMs = timestampMs,
+            status = resolved.status.toHistoryStatus(),
+            summary = "Silent query via $code",
+            receiptText = responseText,
+            txId = resolved.txId,
+            amountGhs = resolved.amountGhs,
+            feeGhs = resolved.feeGhs,
+            simLabel = simLabel,
+        )
+        val repo = repository
+        if (repo != null) {
+            viewModelScope.launch { repo.recordHistory(entry) }
+        } else {
+            _uiState.update { it.copy(history = listOf(entry) + it.history) }
+        }
     }
 
     fun onCoordinatorStateChanged(runnerState: FlowUiState, nowMs: Long = System.currentTimeMillis()) {
