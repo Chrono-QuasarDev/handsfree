@@ -20,16 +20,17 @@ import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -79,24 +80,10 @@ fun SettingsScreen(
             style = HandsfreeTypography.Display,
             color = colors.textPrimary,
         )
-        Text(
-            text = "All preferences are stored strictly on this device.",
-            style = HandsfreeTypography.Body,
-            color = colors.textSecondary,
-        )
 
         // Automation service status
         HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
-            SectionHeader(icon = Icons.Rounded.AccessibilityNew, title = "Automation service")
-            Text(
-                text = if (automationEnabled) {
-                    "Handsfree Accessibility service is active and listening only to phone USSD dialogs during manual runs."
-                } else {
-                    "Turn on 'Handsfree — automation' in Accessibility settings so Handsfree can step through USSD menus."
-                },
-                style = HandsfreeTypography.Body,
-                color = colors.textSecondary,
-            )
+            SectionHeader(icon = Icons.Rounded.AccessibilityNew, title = "Automation")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -104,8 +91,8 @@ fun SettingsScreen(
             ) {
                 TrustStatusPill(
                     isReady = automationEnabled,
-                    readyText = "Service ON",
-                    actionText = "Service OFF",
+                    readyText = "ON",
+                    actionText = "OFF",
                     onClick = onOpenAccessibilitySettings,
                 )
                 OutlinedButton(onClick = onOpenAccessibilitySettings) {
@@ -116,20 +103,15 @@ fun SettingsScreen(
 
         // Step pacing
         HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
-            SectionHeader(icon = Icons.Rounded.Speed, title = "Step pacing")
-            Text(
-                text = "Pause between automated replies so you can read each menu and cancel if needed.",
-                style = HandsfreeTypography.Body,
-                color = colors.textSecondary,
-            )
+            SectionHeader(icon = Icons.Rounded.Speed, title = "Speed")
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf(
-                    0L to "Fast (0s)",
-                    1_000L to "Normal (1s)",
-                    2_000L to "Slow (2s)",
+                    0L to "Fast",
+                    1_000L to "Normal",
+                    2_000L to "Slow",
                 ).forEach { (delayVal, label) ->
                     FilterChip(
                         selected = userPrefs.stepDelayMs == delayVal,
@@ -140,7 +122,7 @@ fun SettingsScreen(
             }
         }
 
-        // Appearance & sunlight contrast
+        // Appearance
         HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
             SectionHeader(icon = Icons.Rounded.DarkMode, title = "Appearance")
             FlowRow(
@@ -167,12 +149,11 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onHighContrastChange(!userPrefs.highContrastMode) }
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
-                    modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -182,45 +163,40 @@ fun SettingsScreen(
                         tint = colors.brandPrimary,
                         modifier = Modifier.size(20.dp),
                     )
-                    Column {
-                        Text(
-                            text = "Sunlight high-contrast",
-                            style = HandsfreeTypography.Title,
-                            color = colors.textPrimary,
-                        )
-                        Text(
-                            text = "Stronger borders and darker ink for bright outdoor screens.",
-                            style = HandsfreeTypography.Caption,
-                            color = colors.textSecondary,
-                        )
-                    }
+                    Text(
+                        text = "High contrast",
+                        style = HandsfreeTypography.Title,
+                        color = colors.textPrimary,
+                    )
                 }
                 Switch(
                     checked = userPrefs.highContrastMode,
                     onCheckedChange = onHighContrastChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.onBrandPrimary,
+                        checkedTrackColor = colors.brandPrimary,
+                        uncheckedThumbColor = colors.textSecondary,
+                        uncheckedTrackColor = colors.elevated,
+                        uncheckedBorderColor = colors.cardBorder,
+                    ),
                 )
             }
         }
 
-        // Dual-SIM routing
+        // SIM routing
         HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
-            SectionHeader(icon = Icons.Rounded.SimCard, title = "SIM routing")
+            SectionHeader(icon = Icons.Rounded.SimCard, title = "SIM")
             if (availableSims.isEmpty()) {
                 Text(
-                    text = "System default SIM is used. Handsfree intentionally does not request READ_PHONE_STATE; Android lets you choose a SIM when dialing on dual-SIM devices.",
+                    text = "Uses your default SIM.",
                     style = HandsfreeTypography.Body,
                     color = colors.textSecondary,
                 )
             } else {
-                Text(
-                    text = "Active SIMs: ${availableSims.joinToString(" · ") { it.label }}",
-                    style = HandsfreeTypography.Label,
-                    color = colors.textSecondary,
-                )
                 SUPPORTED_CARRIERS.forEach { (mccMnc, carrierName) ->
                     val preferredSubId = userPrefs.preferredSimByCarrier[mccMnc]
                     Column(
-                        modifier = Modifier.padding(top = 6.dp),
+                        modifier = Modifier.padding(top = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         CarrierBadge(carrierName, mccMnc)
@@ -246,24 +222,12 @@ fun SettingsScreen(
             }
         }
 
-        // Trust & privacy guarantees
+        // Privacy
         HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
-            SectionHeader(icon = Icons.Rounded.Lock, title = "Trust & privacy")
-            InfoRow(
-                icon = Icons.Rounded.WifiOff,
-                title = "Zero INTERNET permission",
-                subtitle = "Verified automatically in CI. Nothing leaves your phone.",
-            )
-            InfoRow(
-                icon = Icons.Rounded.Lock,
-                title = "Backups disabled (allowBackup=false)",
-                subtitle = "Session data and preferences are excluded from cloud backups.",
-            )
-            InfoRow(
-                icon = Icons.Rounded.Lock,
-                title = "AES-256 encrypted ledger & flows",
-                subtitle = "History, saved flows, and favorites use SQLCipher with a Keystore-wrapped key.",
-            )
+            SectionHeader(icon = Icons.Rounded.Lock, title = "Privacy")
+            SimplePrivacyRow(icon = Icons.Rounded.WifiOff, label = "Works offline")
+            SimplePrivacyRow(icon = Icons.Rounded.Lock, label = "Stays on this phone")
+            SimplePrivacyRow(icon = Icons.Rounded.VerifiedUser, label = "Never reads your PIN")
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 4.dp),
                 color = colors.cardBorder,
@@ -276,29 +240,11 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Description,
-                        contentDescription = null,
-                        tint = colors.brandPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Column {
-                        Text(
-                            text = "Prominent Accessibility Disclosure",
-                            style = HandsfreeTypography.Title,
-                            color = colors.textPrimary,
-                        )
-                        Text(
-                            text = "Review what Handsfree reads and never reads.",
-                            style = HandsfreeTypography.Caption,
-                            color = colors.textSecondary,
-                        )
-                    }
-                }
+                Text(
+                    text = "Accessibility disclosure",
+                    style = HandsfreeTypography.Title,
+                    color = colors.textPrimary,
+                )
                 Icon(
                     imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
@@ -307,18 +253,13 @@ fun SettingsScreen(
             }
         }
 
-        // OEM battery-killer tips
+        // Battery tips
         HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
-            SectionHeader(icon = Icons.Rounded.BatteryAlert, title = "Keep service reliable")
+            SectionHeader(icon = Icons.Rounded.BatteryAlert, title = "Keep running")
             Text(
-                text = "Some Android skins stop Accessibility services in the background. If automation turns OFF after locking your screen:",
-                style = HandsfreeTypography.Body,
-                color = colors.textSecondary,
-            )
-            Text(
-                text = "• Samsung One UI: App info → Battery → Unrestricted.\n• Tecno / Infinix / itel (HiOS / XOS): Phone Master → Auto-start → Allow Handsfree.\n• Xiaomi / Redmi (MIUI / HyperOS): App info → Battery saver → No restrictions.",
+                text = "Samsung: Battery → Unrestricted\nTecno / Infinix: Allow auto-start\nXiaomi: Battery saver → No limits",
                 style = HandsfreeTypography.Label,
-                color = colors.textPrimary,
+                color = colors.textSecondary,
             )
         }
 
@@ -348,26 +289,21 @@ private fun SectionHeader(icon: ImageVector, title: String) {
 }
 
 @Composable
-private fun InfoRow(icon: ImageVector, title: String, subtitle: String) {
+private fun SimplePrivacyRow(icon: ImageVector, label: String) {
     val colors = HandsfreeTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
+            .padding(vertical = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = colors.confirmed,
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .size(18.dp),
+            modifier = Modifier.size(18.dp),
         )
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(text = title, style = HandsfreeTypography.Title, color = colors.textPrimary)
-            Text(text = subtitle, style = HandsfreeTypography.Caption, color = colors.textSecondary)
-        }
+        Text(text = label, style = HandsfreeTypography.Body, color = colors.textPrimary)
     }
 }

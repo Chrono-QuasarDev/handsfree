@@ -10,6 +10,7 @@ import android.provider.ContactsContract
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -133,6 +134,19 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
+            }
+
+            DisposableEffect(darkTheme) {
+                val barStyle = if (darkTheme) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT,
+                    )
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+                onDispose {}
             }
 
             LaunchedEffect(userPrefs.stepDelayMs) {
@@ -546,10 +560,10 @@ class MainActivity : ComponentActivity() {
                         containerColor = colors.card,
                         titleContentColor = colors.textPrimary,
                         textContentColor = colors.textSecondary,
-                        title = { Text("Phone Call Permission", style = HandsfreeTypography.Headline) },
+                        title = { Text("Phone permission", style = HandsfreeTypography.Headline) },
                         text = {
                             Text(
-                                text = "Handsfree needs Phone permission to dial USSD codes (such as *700# or *138#) on your behalf.",
+                                text = "Needed to dial USSD codes for you.",
                                 style = HandsfreeTypography.Body,
                             )
                         },

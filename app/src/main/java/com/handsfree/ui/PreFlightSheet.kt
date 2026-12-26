@@ -98,17 +98,15 @@ fun PreFlightSheet(
                     border = BorderStroke(HandsfreeTheme.borderWidth, colors.pending.copy(alpha = 0.35f)),
                 ) {
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.WarningAmber,
                             contentDescription = null,
                             tint = colors.pending,
-                            modifier = Modifier
-                                .padding(top = 2.dp)
-                                .size(18.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                         Text(
                             text = warning,
@@ -119,22 +117,13 @@ fun PreFlightSheet(
                 }
             }
 
-            Text(
-                text = "Planned steps",
-                style = HandsfreeTypography.Label,
-                color = colors.textSecondary,
-            )
             FlowStepStrip(steps = flow.stepsPreview)
 
             IncognitoInput(
                 value = state.entryCode,
                 onValueChange = onEntryChange,
-                label = "USSD dial code",
-                supportingText = if (state.isEntryValid) {
-                    "Dialed locally via your phone app."
-                } else {
-                    "Enter a valid code like *700# or *138#."
-                },
+                label = "USSD code",
+                supportingText = if (state.isEntryValid) null else "Use format like *700#",
                 isError = !state.isEntryValid,
                 keyboardType = KeyboardType.Phone,
             )
@@ -143,16 +132,16 @@ fun PreFlightSheet(
                 val rangeLabel = if (flow.minAmount != null && flow.maxAmount != null) {
                     "GHS ${flow.minAmount} – ${flow.maxAmount}"
                 } else {
-                    "Enter amount in GHS"
+                    "Amount in GHS"
                 }
                 IncognitoInput(
                     value = state.amountText,
                     onValueChange = onAmountChange,
                     label = "Amount (GHS)",
                     supportingText = if (state.isAmountValid) {
-                        "$rangeLabel · No E-Levy (repealed Apr 2025)"
+                        "$rangeLabel · No E-Levy"
                     } else {
-                        "Must be within $rangeLabel."
+                        "Enter $rangeLabel"
                     },
                     isError = !state.isAmountValid,
                     keyboardType = KeyboardType.Decimal,
@@ -177,22 +166,13 @@ fun PreFlightSheet(
                         value = raw,
                         onValueChange = { onVariableChange(field.name, it) },
                         label = field.label,
-                        supportingText = if (isValid) {
-                            if (field.required) "Required for this flow." else "Optional."
-                        } else {
-                            "Invalid value for ${field.label}."
-                        },
+                        supportingText = if (isValid) null else "Invalid ${field.label.lowercase()}",
                         isError = !isValid,
                         keyboardType = if (isPhoneLike) KeyboardType.Phone else KeyboardType.Text,
                     )
                 }
 
             if (availableSims.isNotEmpty()) {
-                Text(
-                    text = "SIM slot",
-                    style = HandsfreeTypography.Label,
-                    color = colors.textSecondary,
-                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -207,19 +187,14 @@ fun PreFlightSheet(
                 }
             }
 
-            Text(
-                text = "Step pacing",
-                style = HandsfreeTypography.Label,
-                color = colors.textSecondary,
-            )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf(
-                    0L to "Fast (0s)",
-                    1_000L to "Normal (1s)",
-                    2_000L to "Slow (2s)",
+                    0L to "Fast",
+                    1_000L to "Normal",
+                    2_000L to "Slow",
                 ).forEach { (delayVal, label) ->
                     FilterChip(
                         selected = stepDelayMs == delayVal,
@@ -229,16 +204,10 @@ fun PreFlightSheet(
                 }
             }
 
-            Text(
-                text = "Independent utility — not affiliated with ${flow.networkName}. The final carrier receipt stays open on screen.",
-                style = HandsfreeTypography.Caption,
-                color = colors.textSecondary,
-            )
-
             Spacer(modifier = Modifier.height(4.dp))
 
             HandsfreePrimaryButton(
-                text = "Confirm & Dial",
+                text = "Dial",
                 icon = Icons.Rounded.Phone,
                 enabled = state.canConfirm && !isRunning,
                 onClick = onConfirm,

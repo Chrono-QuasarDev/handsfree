@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.handsfree.BuildConfig
 import com.handsfree.core.engine.GhanaShortcodes
 import com.handsfree.core.engine.Tier1Shortcode
 import com.handsfree.core.engine.UssdOutcomeResolver
@@ -42,9 +43,7 @@ import com.handsfree.data.CatalogFlow
 import com.handsfree.data.FavoriteRecipient
 import com.handsfree.data.FlowCatalog
 import com.handsfree.data.RelativeTimeFormatter
-import com.handsfree.designsystem.components.CarrierBadge
 import com.handsfree.designsystem.components.HandsfreeCard
-import com.handsfree.designsystem.components.PinShieldPill
 import com.handsfree.designsystem.components.QuickActionTile
 import com.handsfree.designsystem.components.StatusBadge
 import com.handsfree.designsystem.components.StatusTone
@@ -96,42 +95,31 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column {
-                Text(
-                    text = "Handsfree",
-                    style = HandsfreeTypography.Display,
-                    color = colors.textPrimary,
-                )
-                Text(
-                    text = "Offline USSD assistant",
-                    style = HandsfreeTypography.Label,
-                    color = colors.textSecondary,
-                )
-            }
+            Text(
+                text = "Handsfree",
+                style = HandsfreeTypography.Display,
+                color = colors.textPrimary,
+            )
             TrustStatusPill(
                 isReady = automationEnabled,
+                readyText = "Ready",
+                actionText = "Turn on",
                 onClick = onFixAutomation,
             )
         }
 
-        // Tier 1 Silent Balance Strip (no Accessibility required!)
+        // Quick balance check strip
         HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Instant check",
-                        style = HandsfreeTypography.Title,
-                        color = colors.textPrimary,
-                    )
-                    StatusBadge(label = "Silent", tone = StatusTone.CONFIRMED)
-                }
+                Text(
+                    text = "Quick check",
+                    style = HandsfreeTypography.Title,
+                    color = colors.textPrimary,
+                )
                 if (isCheckingBalance) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
@@ -149,15 +137,9 @@ fun HomeScreen(
 
             if (lastBalance != null) {
                 Text(
-                    text = "${lastBalance.label} (${lastBalance.code}): ${lastBalance.text}",
+                    text = lastBalance.text,
                     style = HandsfreeTypography.Body,
                     color = colors.textPrimary,
-                )
-            } else {
-                Text(
-                    text = "Check airtime, data balance, or your number silently via Android's USSD API — no Accessibility needed.",
-                    style = HandsfreeTypography.Label,
-                    color = colors.textSecondary,
                 )
             }
 
@@ -181,8 +163,8 @@ fun HomeScreen(
                         onClick = { onRunSilentShortcode(shortcode) },
                         label = {
                             Text(
-                                text = "${shortcode.label} ${shortcode.code}",
-                                style = HandsfreeTypography.tabular(HandsfreeTypography.Caption),
+                                text = shortcode.label,
+                                style = HandsfreeTypography.Label,
                             )
                         },
                         leadingIcon = {
@@ -195,36 +177,6 @@ fun HomeScreen(
                     )
                 }
             }
-        }
-
-        // Carrier overview card
-        HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Supported networks",
-                    style = HandsfreeTypography.Label,
-                    color = colors.textSecondary,
-                )
-                PinShieldPill(text = "PIN stays yours")
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 4.dp),
-            ) {
-                CarrierBadge("Telecel", "620-02")
-                CarrierBadge("MTN", "620-01")
-                CarrierBadge("AT", "620-03")
-            }
-            Text(
-                text = "Current status: ${runnerState.statusText}",
-                style = HandsfreeTypography.Body,
-                color = colors.textPrimary,
-                modifier = Modifier.padding(top = 4.dp),
-            )
         }
 
         // Active run bar
@@ -249,7 +201,7 @@ fun HomeScreen(
             }
         }
 
-        // Last receipt card (in-memory preview + persisted encrypted copy in History)
+        // Last receipt card
         runnerState.lastResultText?.let { receipt ->
             val outcome = UssdOutcomeResolver.resolve(runnerState.statusText, receipt)
             val (badgeLabel, badgeTone) = when (outcome.status) {
@@ -258,10 +210,10 @@ fun HomeScreen(
                 UssdOutcomeStatus.PENDING -> "Pending" to StatusTone.PENDING
                 UssdOutcomeStatus.HALTED -> "Halted" to StatusTone.ERROR
                 UssdOutcomeStatus.STOPPED -> "Stopped" to StatusTone.NEUTRAL
-                UssdOutcomeStatus.UNKNOWN -> "Received" to StatusTone.NEUTRAL
+                UssdOutcomeStatus.UNKNOWN -> "Done" to StatusTone.NEUTRAL
             }
             val timeLabel = runnerState.lastResultTimestampMs?.let { ts ->
-                DateTimeFormatter.ofPattern("HH:mm:ss")
+                DateTimeFormatter.ofPattern("HH:mm")
                     .withZone(ZoneId.systemDefault())
                     .format(Instant.ofEpochMilli(ts))
             }
@@ -288,15 +240,65 @@ fun HomeScreen(
             }
         }
 
-        // Favorites strip (system contact picker — zero READ_CONTACTS permission)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 2x2 Quick Actions grid
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(HandsfreeTheme.spacing.sm),
+        ) {
+            QuickActionTile(
+                title = telecel.shortTitle,
+                subtitle = "Telecel",
+                icon = Icons.Rounded.Bolt,
+                accentColor = colors.carrierTelecel,
+                enabled = !runnerState.isRunning,
+                onClick = { onLaunchFlow(telecel) },
+                modifier = Modifier.weight(1f),
+            )
+            QuickActionTile(
+                title = mtn.shortTitle,
+                subtitle = "MTN",
+                icon = Icons.Rounded.DataUsage,
+                accentColor = colors.carrierMtn,
+                enabled = !runnerState.isRunning,
+                onClick = { onLaunchFlow(mtn) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(HandsfreeTheme.spacing.sm),
+        ) {
+            QuickActionTile(
+                title = "All flows",
+                subtitle = "$totalFlows available",
+                icon = Icons.Rounded.AccountBalanceWallet,
+                accentColor = colors.brandPrimary,
+                onClick = { onNavigateTab(AppTab.FLOWS) },
+                modifier = Modifier.weight(1f),
+            )
+            QuickActionTile(
+                title = "Settings",
+                subtitle = when (stepDelayMs) {
+                    0L -> "Fast"
+                    2_000L -> "Slow"
+                    else -> "Normal"
+                },
+                icon = Icons.Rounded.Tune,
+                accentColor = colors.pinHandoff,
+                onClick = { onNavigateTab(AppTab.SETTINGS) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        // Favorites strip
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Favorite recipients",
+                    text = "Favorites",
                     style = HandsfreeTypography.Title,
                     color = colors.textPrimary,
                 )
@@ -320,7 +322,7 @@ fun HomeScreen(
             ) {
                 AssistChip(
                     onClick = onPickContact,
-                    label = { Text("Add contact", style = HandsfreeTypography.Label) },
+                    label = { Text("Add", style = HandsfreeTypography.Label) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.PersonAdd,
@@ -333,80 +335,24 @@ fun HomeScreen(
                     FilterChip(
                         selected = activeFavoritePhone == fav.phoneNumber,
                         onClick = { onSelectFavorite(fav) },
-                        label = {
-                            Text(
-                                text = fav.label,
-                                style = HandsfreeTypography.Label,
-                            )
-                        },
+                        label = { Text(fav.label, style = HandsfreeTypography.Label) },
                     )
                 }
             }
             if (activeFavoritePhone != null) {
                 Text(
-                    text = "Selected for next flow pre-fill: $activeFavoritePhone",
+                    text = "Using $activeFavoritePhone",
                     style = HandsfreeTypography.tabular(HandsfreeTypography.Caption),
                     color = colors.brandPrimary,
                 )
             }
         }
 
-        // 2x2 Quick Actions grid
-        Text(
-            text = "Quick actions",
-            style = HandsfreeTypography.Title,
-            color = colors.textPrimary,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(HandsfreeTheme.spacing.sm),
-        ) {
-            QuickActionTile(
-                title = telecel.shortTitle,
-                subtitle = "Telecel · ${telecel.defaultEntry}",
-                icon = Icons.Rounded.Bolt,
-                accentColor = colors.carrierTelecel,
-                enabled = !runnerState.isRunning,
-                onClick = { onLaunchFlow(telecel) },
-                modifier = Modifier.weight(1f),
-            )
-            QuickActionTile(
-                title = mtn.shortTitle,
-                subtitle = "MTN · ${mtn.defaultEntry}",
-                icon = Icons.Rounded.DataUsage,
-                accentColor = colors.carrierMtn,
-                enabled = !runnerState.isRunning,
-                onClick = { onLaunchFlow(mtn) },
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(HandsfreeTheme.spacing.sm),
-        ) {
-            QuickActionTile(
-                title = "All flows",
-                subtitle = "$totalFlows ready",
-                icon = Icons.Rounded.AccountBalanceWallet,
-                accentColor = colors.brandPrimary,
-                onClick = { onNavigateTab(AppTab.FLOWS) },
-                modifier = Modifier.weight(1f),
-            )
-            QuickActionTile(
-                title = "Speed & SIM",
-                subtitle = "Delay ${stepDelayMs / 1000.0}s",
-                icon = Icons.Rounded.Tune,
-                accentColor = colors.pinHandoff,
-                onClick = { onNavigateTab(AppTab.SETTINGS) },
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        // Post-E-Levy MoMo Fee Estimator
+        // MoMo Fee Estimator
         FeeEstimatorCard()
 
-        // Privacy-safe session log preview
-        if (runnerState.logLines.isNotEmpty()) {
+        // Developer session log (debug builds only — never shown to consumers)
+        if (BuildConfig.DEBUG && runnerState.logLines.isNotEmpty()) {
             HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -414,7 +360,7 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Last session log",
+                        text = "Session log (Debug)",
                         style = HandsfreeTypography.Title,
                         color = colors.textPrimary,
                     )

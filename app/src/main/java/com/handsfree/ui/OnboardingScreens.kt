@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.handsfree.designsystem.components.HandsfreeCard
 import com.handsfree.designsystem.components.HandsfreePrimaryButton
-import com.handsfree.designsystem.components.PinShieldPill
 import com.handsfree.designsystem.theme.HandsfreeTheme
 import com.handsfree.designsystem.theme.HandsfreeTypography
 import com.handsfree.telecom.SimProfile
@@ -106,10 +105,10 @@ fun OnboardingHost(
 @Composable
 private fun WelcomeStep(onNext: () -> Unit) {
     val colors = HandsfreeTheme.colors
-    Spacer(modifier = Modifier.height(16.dp))
+    Spacer(modifier = Modifier.height(20.dp))
     Box(
         modifier = Modifier
-            .size(64.dp)
+            .size(60.dp)
             .clip(CircleShape)
             .background(colors.brandContainer),
         contentAlignment = Alignment.Center,
@@ -118,43 +117,26 @@ private fun WelcomeStep(onNext: () -> Unit) {
             imageVector = Icons.Rounded.VerifiedUser,
             contentDescription = null,
             tint = colors.brandPrimary,
-            modifier = Modifier.size(34.dp),
+            modifier = Modifier.size(32.dp),
         )
     }
     Text(
-        text = "USSD typed for you.\nYour PIN stays yours.",
+        text = "USSD, hands-free.",
         style = HandsfreeTypography.Display,
         color = colors.textPrimary,
     )
     Text(
-        text = "Skip slow, repetitive USSD menus on Telecel, MTN, and AT — completely offline, with you in control before every dial.",
+        text = "Telecel, MTN, and AT — faster and offline.",
         style = HandsfreeTypography.Body,
         color = colors.textSecondary,
     )
     HandsfreeCard {
-        TrustRow(
-            icon = Icons.Rounded.WifiOff,
-            title = "Zero internet permission",
-            subtitle = "Android itself blocks this build from sending anything off your phone.",
-        )
-        TrustRow(
-            icon = Icons.Rounded.Lock,
-            title = "Never reads or saves your PIN",
-            subtitle = "Automation stops before any password/PIN prompt and leaves the carrier receipt open.",
-        )
-        TrustRow(
-            icon = Icons.Rounded.Speed,
-            title = "Paced so you can follow along",
-            subtitle = "Choose Fast (0s), Normal (1s), or Slow (2s) between steps.",
-        )
+        TrustRow(icon = Icons.Rounded.WifiOff, title = "Works offline")
+        TrustRow(icon = Icons.Rounded.Lock, title = "Never reads your PIN")
+        TrustRow(icon = Icons.Rounded.Speed, title = "Paced to stay safe")
     }
     Spacer(modifier = Modifier.height(8.dp))
-    HandsfreePrimaryButton(text = "Get started", onClick = onNext)
-    Text(
-        text = "Independent utility — not affiliated with MTN Ghana, Telecel Ghana, or AT Ghana.",
-        style = HandsfreeTypography.Caption,
-        color = colors.textSecondary,
-    )
+    HandsfreePrimaryButton(text = "Continue", onClick = onNext)
 }
 
 @Composable
@@ -164,7 +146,7 @@ private fun SimSetupStep(
     onNext: () -> Unit,
 ) {
     val colors = HandsfreeTheme.colors
-    Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.height(12.dp))
     Box(
         modifier = Modifier
             .size(56.dp)
@@ -180,42 +162,34 @@ private fun SimSetupStep(
         )
     }
     Text(
-        text = "SIM & network setup",
+        text = "Your SIM",
         style = HandsfreeTypography.Display,
         color = colors.textPrimary,
-    )
-    Text(
-        text = "Handsfree keeps permissions minimal and never asks for READ_PHONE_STATE unless needed. When dialing, your phone's default SIM is used unless you pick a slot on dual-SIM phones.",
-        style = HandsfreeTypography.Body,
-        color = colors.textSecondary,
     )
     HandsfreeCard {
         if (availableSims.isEmpty()) {
             TrustRow(
                 icon = Icons.Rounded.CheckCircle,
-                title = "System default SIM ready",
-                subtitle = "On dual-SIM phones, Android lets you pick MTN or Telecel when dialing.",
+                title = "Uses your default SIM",
             )
         } else {
             availableSims.forEach { sim ->
                 TrustRow(
                     icon = Icons.Rounded.SimCard,
                     title = sim.label,
-                    subtitle = sim.mccMnc?.let { "Network code: $it" } ?: sim.carrierName.ifBlank { "Active SIM" },
                 )
             }
         }
     }
     Spacer(modifier = Modifier.height(8.dp))
-    HandsfreePrimaryButton(text = "Continue to safety disclosure", onClick = onNext)
+    HandsfreePrimaryButton(text = "Next", onClick = onNext)
     OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
         Text("Back", style = HandsfreeTypography.Title)
     }
 }
 
 /**
- * Prominent Disclosure & Affirmative Consent screen complying with Google Play
- * AccessibilityService API Policy (answer/10964491).
+ * Play-required Accessibility prominent disclosure — written in plain, short human language.
  */
 @Composable
 private fun DisclosureStep(
@@ -226,68 +200,45 @@ private fun DisclosureStep(
 ) {
     val colors = HandsfreeTheme.colors
     Spacer(modifier = Modifier.height(8.dp))
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(
-            modifier = Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .background(colors.pinHandoffContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.AccessibilityNew,
-                contentDescription = null,
-                tint = colors.pinHandoff,
-                modifier = Modifier.size(28.dp),
-            )
-        }
-        PinShieldPill(text = "Prominent Disclosure")
+    Box(
+        modifier = Modifier
+            .size(52.dp)
+            .clip(CircleShape)
+            .background(colors.pinHandoffContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.AccessibilityNew,
+            contentDescription = null,
+            tint = colors.pinHandoff,
+            modifier = Modifier.size(28.dp),
+        )
     }
     Text(
-        text = "How Handsfree uses Accessibility",
+        text = "Accessibility access",
         style = HandsfreeTypography.Headline,
         color = colors.textPrimary,
     )
     HandsfreeCard {
         Text(
-            text = "What data is read",
+            text = "Only used when you tap Run.",
             style = HandsfreeTypography.Title,
             color = colors.textPrimary,
         )
         Text(
-            text = "Only the text of active USSD dialogs from your phone dialer while a flow you manually started is running (scoped strictly to phone/telephony packages).",
-            style = HandsfreeTypography.Body,
-            color = colors.textSecondary,
-        )
-        Text(
-            text = "How it is used",
-            style = HandsfreeTypography.Title,
-            color = colors.textPrimary,
-        )
-        Text(
-            text = "Solely on-device to match the next menu option or input box you confirmed in the Pre-Flight Review sheet. It never initiates actions on its own.",
-            style = HandsfreeTypography.Body,
-            color = colors.textSecondary,
-        )
-        Text(
-            text = "What Handsfree never does",
-            style = HandsfreeTypography.Title,
-            color = colors.textPrimary,
-        )
-        Text(
-            text = "• Never reads other apps, messages, or notifications\n• Never logs keystrokes or reads/stores your PIN\n• Never draws gesture taps or hides carrier PIN prompts\n• Never uploads any data (no INTERNET permission in this build)",
+            text = "• Reads active phone USSD menus\n• Taps the steps you confirmed\n• Stops before PIN prompts\n• Never reads other apps or sends data",
             style = HandsfreeTypography.Body,
             color = colors.textSecondary,
         )
     }
     Spacer(modifier = Modifier.height(4.dp))
     HandsfreePrimaryButton(
-        text = if (automationEnabled) "Done (Service is ON)" else "I agree & open Accessibility settings",
+        text = if (automationEnabled) "Done" else "Agree & enable",
         onClick = onAgreeAndEnable,
     )
     TextButton(onClick = onNotNow, modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = "Not now — continue without automation",
+            text = "Not now",
             style = HandsfreeTypography.Label.copy(fontWeight = FontWeight.SemiBold),
             color = colors.textSecondary,
         )
@@ -303,7 +254,6 @@ private fun DisclosureStep(
 private fun TrustRow(
     icon: ImageVector,
     title: String,
-    subtitle: String,
 ) {
     val colors = HandsfreeTheme.colors
     Row(
@@ -311,19 +261,14 @@ private fun TrustRow(
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = colors.brandPrimary,
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .size(20.dp),
+            modifier = Modifier.size(20.dp),
         )
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(text = title, style = HandsfreeTypography.Title, color = colors.textPrimary)
-            Text(text = subtitle, style = HandsfreeTypography.Body, color = colors.textSecondary)
-        }
+        Text(text = title, style = HandsfreeTypography.Title, color = colors.textPrimary)
     }
 }
