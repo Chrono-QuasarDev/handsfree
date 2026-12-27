@@ -29,6 +29,7 @@ data class UserPrefs(
     val highContrastMode: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val preferredSimByCarrier: Map<String, Int> = emptyMap(),
+    val phonePermissionPrompted: Boolean = false,
 )
 
 /**
@@ -53,6 +54,7 @@ class AppPreferences(private val context: Context) {
             highContrastMode = p[KEY_HIGH_CONTRAST] ?: false,
             themeMode = theme,
             preferredSimByCarrier = simPrefs,
+            phonePermissionPrompted = p[KEY_PHONE_PERMISSION_PROMPTED] ?: false,
         )
     }
 
@@ -76,6 +78,10 @@ class AppPreferences(private val context: Context) {
         context.handsfreeDataStore.edit { it[KEY_THEME_MODE] = mode.name }
     }
 
+    suspend fun setPhonePermissionPrompted(prompted: Boolean) {
+        context.handsfreeDataStore.edit { it[KEY_PHONE_PERMISSION_PROMPTED] = prompted }
+    }
+
     suspend fun setPreferredSim(mccMnc: String, subscriptionId: Int?) {
         val key = when (mccMnc) {
             "620-01" -> KEY_SIM_MTN
@@ -94,6 +100,7 @@ class AppPreferences(private val context: Context) {
         val KEY_STEP_DELAY_MS = longPreferencesKey("step_delay_ms")
         val KEY_HIGH_CONTRAST = booleanPreferencesKey("high_contrast")
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        val KEY_PHONE_PERMISSION_PROMPTED = booleanPreferencesKey("phone_permission_prompted")
         val KEY_SIM_MTN = intPreferencesKey("sim_mtn")
         val KEY_SIM_TELECEL = intPreferencesKey("sim_telecel")
         val KEY_SIM_AT = intPreferencesKey("sim_at")

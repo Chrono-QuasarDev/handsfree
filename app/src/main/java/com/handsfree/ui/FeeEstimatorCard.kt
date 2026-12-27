@@ -48,6 +48,8 @@ import com.handsfree.core.engine.MoMoTransferType
 import com.handsfree.designsystem.components.IncognitoInput
 import com.handsfree.designsystem.theme.HandsfreeTheme
 import com.handsfree.designsystem.theme.HandsfreeTypography
+import com.handsfree.telecom.SimProfile
+import com.handsfree.telecom.SimRoutingPolicy
 import java.util.Locale
 
 private val FEE_CARRIERS = listOf(
@@ -58,17 +60,30 @@ private val FEE_CARRIERS = listOf(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FeeEstimatorCard(modifier: Modifier = Modifier) {
+fun FeeEstimatorCard(
+    availableSims: List<SimProfile> = emptyList(),
+    modifier: Modifier = Modifier,
+) {
     val colors = HandsfreeTheme.colors
     val haptics = LocalHapticFeedback.current
     val reduceMotion = LocalReduceMotion.current
+    val carrierOptions = remember(availableSims) {
+        val allowed = SimRoutingPolicy.accessibleCarriers(availableSims)
+        if (allowed == null) {
+            FEE_CARRIERS
+        } else {
+            FEE_CARRIERS.filter { it.first in allowed }.ifEmpty { FEE_CARRIERS }
+        }
+    }
     var expanded by remember { mutableStateOf(false) }
-    var selectedCarrier by remember { mutableStateOf("620-01") }
+    var selectedCarrier by remember { mutableStateOf(carrierOptions.first().first) }
+    val effectiveCarrier = selectedCarrier.takeIf { code -> carrierOptions.any { it.first == code } }
+        ?: carrierOptions.first().first
     var selectedType by remember { mutableStateOf(MoMoTransferType.P2P_ON_NET) }
     var amountText by remember { mutableStateOf("100") }
 
     val amount = amountText.trim().toDoubleOrNull() ?: 0.0
-    val estimate = GhanaFeeEstimator.estimate(selectedCarrier, selectedType, amount)
+    val estimate = GhanaFeeEstimator.estimate(effectiveCarrier, selectedType, amount)
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = if (reduceMotion) snap() else HandsfreeMotion.floatSpring(),
@@ -147,11 +162,13 @@ fun FeeEstimatorCard(modifier: Modifier = Modifier) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     InsetRowDivider(startDp = 0, endDp = 0)
-                    SegmentedControl(
-                        options = FEE_CARRIERS,
-                        selected = selectedCarrier,
-                        onSelect = { selectedCarrier = it },
-                    )
+                    if (carrierOptions.size > 1) {
+                        SegmentedControl(
+                            options = carrierOptions,
+                            selected = effectiveCarrier,
+                            onSelect = { selectedCarrier = it },
+                        )
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),

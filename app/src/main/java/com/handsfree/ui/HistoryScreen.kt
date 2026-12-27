@@ -95,6 +95,19 @@ fun HistoryScreen(
         DateTimeFormatter.ofPattern("MMM d · HH:mm").withZone(ZoneId.systemDefault())
     }
 
+    val allowedCarriers = remember(availableSims) {
+        SimRoutingPolicy.accessibleCarriers(availableSims)
+    }
+    val filterOptions = remember(allowedCarriers, history) {
+        if (allowedCarriers == null) {
+            HISTORY_FILTER_OPTIONS
+        } else {
+            val present = allowedCarriers + history.map { it.mccMnc }
+            HISTORY_FILTER_OPTIONS.filter { (code, _) -> code == null || code in present }
+        }
+    }
+    val effectiveFilter = carrierFilter?.takeIf { code -> filterOptions.any { it.first == code } }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -136,16 +149,16 @@ fun HistoryScreen(
             }
         }
 
-        if (history.isNotEmpty()) {
+        if (history.isNotEmpty() && filterOptions.size > 2) {
             SegmentedControl(
-                options = HISTORY_FILTER_OPTIONS,
-                selected = carrierFilter,
+                options = filterOptions,
+                selected = effectiveFilter,
                 onSelect = { carrierFilter = it },
             )
         }
 
         AnimatedContent(
-            targetState = carrierFilter,
+            targetState = effectiveFilter,
             transitionSpec = { fadeIn() togetherWith fadeOut() },
             label = "history_filter_content",
         ) { filter ->

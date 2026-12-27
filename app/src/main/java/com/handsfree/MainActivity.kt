@@ -204,8 +204,36 @@ class MainActivity : ComponentActivity() {
                 hasCallPermission = granted
                 val action = pendingAction
                 pendingAction = null
+                viewModel.updateAvailableSims(SimRouter.listActiveSims(this@MainActivity))
                 if (granted && action != null) {
                     action()
+                }
+            }
+
+            val phonePermissionsLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions(),
+            ) { results ->
+                if (results.containsKey(Manifest.permission.CALL_PHONE)) {
+                    hasCallPermission = results[Manifest.permission.CALL_PHONE] == true
+                } else {
+                    hasCallPermission = hasCallPhonePermission()
+                }
+                viewModel.updateAvailableSims(SimRouter.listActiveSims(this@MainActivity))
+            }
+
+            LaunchedEffect(userPrefs.onboardingCompleted, userPrefs.phonePermissionPrompted) {
+                if (userPrefs.onboardingCompleted && !userPrefs.phonePermissionPrompted) {
+                    val missing = buildList {
+                        if (!hasReadPhoneStatePermission()) add(Manifest.permission.READ_PHONE_STATE)
+                        if (!hasCallPhonePermission()) add(Manifest.permission.CALL_PHONE)
+                    }
+                    if (missing.isNotEmpty()) {
+                        appPreferences.setPhonePermissionPrompted(true)
+                        phonePermissionsLauncher.launch(missing.toTypedArray())
+                    } else {
+                        appPreferences.setPhonePermissionPrompted(true)
+                        viewModel.updateAvailableSims(SimRouter.listActiveSims(this@MainActivity))
+                    }
                 }
             }
 
@@ -684,7 +712,9 @@ class MainActivity : ComponentActivity() {
                                                 automationEnabled = automationEnabled,
                                                 isRunning = runnerState.isRunning,
                                                 availableSims = uiState.availableSims,
-                                                savedFlowsCount = uiState.savedFlows.size,
+                                                savedFlowsCount = uiState.savedFlows.count {
+                                                    SimRoutingPolicy.isFlowVisibleForSims(uiState.availableSims, it.mccMnc)
+                                                },
                                                 latestHistory = uiState.history.firstOrNull(),
                                                 onOpenSettings = { viewModel.openSettings() },
                                                 onFixAutomation = { openAutomationConsistent() },
@@ -858,6 +888,10 @@ class MainActivity : ComponentActivity() {
 
     private fun hasCallPhonePermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun hasReadPhoneStatePermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) ==
             PackageManager.PERMISSION_GRANTED
 
     private fun isAutomationServiceEnabled(): Boolean {

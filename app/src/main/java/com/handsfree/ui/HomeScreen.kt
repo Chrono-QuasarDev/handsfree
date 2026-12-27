@@ -63,11 +63,13 @@ fun HomeScreen(
 ) {
     val colors = HandsfreeTheme.colors
     val haptics = LocalHapticFeedback.current
-    val telecel = FlowCatalog.bundled[0]
-    val mtn = FlowCatalog.bundled[1]
-    val hasTelecelSim = SimRoutingPolicy.hasMatchingSim(availableSims, telecel.mccMnc)
-    val hasMtnSim = SimRoutingPolicy.hasMatchingSim(availableSims, mtn.mccMnc)
-    val totalFlows = FlowCatalog.allBuiltIn.size + savedFlowsCount
+    val visibleServices = FlowCatalog.bundled.filter {
+        SimRoutingPolicy.isFlowVisibleForSims(availableSims, it.mccMnc)
+    }
+    val visibleBuiltInCount = FlowCatalog.allBuiltIn.count {
+        SimRoutingPolicy.isFlowVisibleForSims(availableSims, it.mccMnc)
+    }
+    val totalFlows = visibleBuiltInCount + savedFlowsCount
 
     Column(
         modifier = Modifier
@@ -119,34 +121,25 @@ fun HomeScreen(
         }
 
         GroupedSection(title = "Services") {
-            GroupedNavRow(
-                title = telecel.title,
-                subtitle = "${telecel.description} · ${telecel.defaultEntry}",
-                icon = Icons.Rounded.Bolt,
-                iconTint = colors.carrierTelecel,
-                enabled = !isRunning && hasTelecelSim,
-                showDivider = true,
-                showChevron = hasTelecelSim,
-                trailingValue = if (hasTelecelSim) null else "No ${telecel.networkName} SIM",
-                onClick = {
-                    haptics.tick()
-                    onLaunchFlow(telecel)
-                },
-            )
-            GroupedNavRow(
-                title = mtn.title,
-                subtitle = "${mtn.description} · ${mtn.defaultEntry}",
-                icon = Icons.Rounded.DataUsage,
-                iconTint = colors.carrierMtn,
-                enabled = !isRunning && hasMtnSim,
-                showDivider = true,
-                showChevron = hasMtnSim,
-                trailingValue = if (hasMtnSim) null else "No ${mtn.networkName} SIM",
-                onClick = {
-                    haptics.tick()
-                    onLaunchFlow(mtn)
-                },
-            )
+            visibleServices.forEach { flow ->
+                val icon = when (flow.mccMnc) {
+                    "620-02" -> Icons.Rounded.Bolt
+                    "620-01" -> Icons.Rounded.DataUsage
+                    else -> Icons.Rounded.Apps
+                }
+                GroupedNavRow(
+                    title = flow.title,
+                    subtitle = "${flow.description} · ${flow.defaultEntry}",
+                    icon = icon,
+                    iconTint = colors.carrierAccent(flow.mccMnc),
+                    enabled = !isRunning,
+                    showDivider = true,
+                    onClick = {
+                        haptics.tick()
+                        onLaunchFlow(flow)
+                    },
+                )
+            }
             GroupedNavRow(
                 title = "All flows",
                 subtitle = "$totalFlows built-in & saved",
@@ -180,7 +173,7 @@ fun HomeScreen(
             }
         }
 
-        FeeEstimatorCard()
+        FeeEstimatorCard(availableSims = availableSims)
 
         Spacer(modifier = Modifier.height(20.dp))
     }
