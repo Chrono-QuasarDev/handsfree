@@ -25,12 +25,10 @@ enum class AppTab(val label: String) {
     HOME("Home"),
     FLOWS("Flows"),
     HISTORY("History"),
-    SETTINGS("Settings"),
 }
 
 enum class OnboardingStep {
     WELCOME,
-    SIM_SETUP,
     DISCLOSURE,
 }
 
@@ -45,6 +43,9 @@ data class ActiveFlowSession(
     val amountGhs: Double? = null,
     val feeGhs: Double? = null,
     val prefillAmountText: String? = null,
+    val startedAtMs: Long = 0L,
+    val subscriptionId: Int? = null,
+    val simLabel: String? = null,
 )
 
 data class PreFlightState(
@@ -105,6 +106,7 @@ data class PreFlightState(
 
 data class HandsfreeUiState(
     val activeTab: AppTab = AppTab.HOME,
+    val settingsOpen: Boolean = false,
     val onboardingStep: OnboardingStep = OnboardingStep.WELCOME,
     val flowFilterMccMnc: String? = null,
     val preFlight: PreFlightState? = null,
@@ -118,8 +120,8 @@ data class HandsfreeUiState(
 )
 
 /**
- * UDF state holder owning navigation, pre-flight review, dedicated full-screen
- * USSD flow session state, encrypted history, saved flows, and favorites.
+ * UDF state holder owning 3-tab navigation, pushed Settings screen, pre-flight review,
+ * dedicated full-screen USSD flow session state, encrypted history, saved flows, and favorites.
  */
 class HandsfreeViewModel(
     private val repository: HandsfreeRepository? = null,
@@ -131,8 +133,10 @@ class HandsfreeViewModel(
     private var lastObservedRunning: Boolean = false
     private var lastRunFlow: CatalogFlow? = null
     private var lastRunEntry: String = ""
+    private var lastRunSubscriptionId: Int? = null
     private var lastRunSimLabel: String? = null
     private var lastRunAmountPrefill: String? = null
+    private var lastRunStartedAtMs: Long = 0L
     private var nextHistoryId: Long = 1L
 
     init {
@@ -156,7 +160,15 @@ class HandsfreeViewModel(
     }
 
     fun selectTab(tab: AppTab) {
-        _uiState.update { it.copy(activeTab = tab) }
+        _uiState.update { it.copy(activeTab = tab, settingsOpen = false) }
+    }
+
+    fun openSettings() {
+        _uiState.update { it.copy(settingsOpen = true) }
+    }
+
+    fun closeSettings() {
+        _uiState.update { it.copy(settingsOpen = false) }
     }
 
     fun setFlowFilter(mccMnc: String?) {
@@ -250,11 +262,15 @@ class HandsfreeViewModel(
         entryCode: String,
         simLabel: String? = null,
         amountPrefill: String? = null,
+        subscriptionId: Int? = null,
+        startedAtMs: Long = System.currentTimeMillis(),
     ) {
         lastRunFlow = flow
         lastRunEntry = entryCode
+        lastRunSubscriptionId = subscriptionId
         lastRunSimLabel = simLabel
         lastRunAmountPrefill = amountPrefill
+        lastRunStartedAtMs = startedAtMs
         lastObservedRunning = true
         _uiState.update {
             it.copy(
@@ -264,6 +280,9 @@ class HandsfreeViewModel(
                     isRunning = true,
                     summary = "Running…",
                     prefillAmountText = amountPrefill,
+                    startedAtMs = startedAtMs,
+                    subscriptionId = subscriptionId,
+                    simLabel = simLabel,
                 )
             )
         }
@@ -380,6 +399,9 @@ class HandsfreeViewModel(
                         amountGhs = resolved.amountGhs,
                         feeGhs = resolved.feeGhs,
                         prefillAmountText = lastRunAmountPrefill,
+                        startedAtMs = lastRunStartedAtMs,
+                        subscriptionId = lastRunSubscriptionId,
+                        simLabel = lastRunSimLabel,
                     ),
                 )
             }
@@ -390,6 +412,7 @@ class HandsfreeViewModel(
                 _uiState.update { it.copy(history = listOf(entry) + it.history) }
             }
             lastRunFlow = null
+            lastRunSubscriptionId = null
             lastRunSimLabel = null
             lastRunAmountPrefill = null
         }

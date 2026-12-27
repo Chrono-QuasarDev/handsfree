@@ -1,10 +1,12 @@
 package com.handsfree.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,19 +17,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.handsfree.designsystem.components.CarrierBadge
@@ -39,39 +49,49 @@ import com.handsfree.designsystem.theme.HandsfreeTheme
 import com.handsfree.designsystem.theme.HandsfreeTypography
 import com.handsfree.telecom.SimProfile
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/**
+ * Clean pre-flight sheet shown ONLY for flows that require user input.
+ * - Drag handle + swipe/outside/back dismiss (no redundant Cancel button)
+ * - No duplicate Speed picker (lives strictly in Settings)
+ * - Conditional SIM SegmentedControl (only on 2+ SIM phones)
+ * - Verified entry code read-only by default with quiet Edit toggle
+ * - Contact picker right beside phone input fields
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PreFlightSheet(
     state: PreFlightState,
     availableSims: List<SimProfile>,
-    stepDelayMs: Long,
     isRunning: Boolean,
     onEntryChange: (String) -> Unit,
     onAmountChange: (String) -> Unit,
     onVariableChange: (String, String) -> Unit,
     onSimSelect: (SimProfile?) -> Unit,
-    onStepDelayChange: (Long) -> Unit,
+    onPickContact: (fieldName: String) -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = HandsfreeTheme.colors
+    val haptics = LocalHapticFeedback.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val flow = state.flow
+    var editingEntry by remember(flow.id) { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = colors.cardBorder) },
         shape = HandsfreeTheme.shapes.sheet,
         containerColor = colors.card,
         contentColor = colors.textPrimary,
     ) {
-        Column(
+        androidx.compose.foundation.layout.Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = HandsfreeTheme.spacing.screenPadding)
+                .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(HandsfreeTheme.spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -81,24 +101,47 @@ fun PreFlightSheet(
                 CarrierBadge(flow.networkName, flow.mccMnc)
                 if (flow.noPinWarning == null) {
                     PinShieldPill(text = "PIN stays yours")
+                } else {
+                    Text(
+                        text = state.entryCode,
+                        style = HandsfreeTypography.MonoCode,
+                        color = colors.textSecondary,
+                    )
                 }
             }
 
-            Text(
-                text = flow.title,
-                style = HandsfreeTypography.Headline,
-                color = colors.textPrimary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = flow.title,
+                    style = HandsfreeTypography.Headline,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!editingEntry) {
+                    TextButton(onClick = { editingEntry = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(" Code", style = HandsfreeTypography.Caption, color = colors.textSecondary)
+                    }
+                }
+            }
 
             flow.noPinWarning?.let { warning ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = HandsfreeTheme.shapes.input,
                     color = colors.pendingContainer,
-                    border = BorderStroke(HandsfreeTheme.borderWidth, colors.pending.copy(alpha = 0.35f)),
                 ) {
                     Row(
-                        modifier = Modifier.padding(10.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -119,14 +162,20 @@ fun PreFlightSheet(
 
             FlowStepStrip(steps = flow.stepsPreview)
 
-            IncognitoInput(
-                value = state.entryCode,
-                onValueChange = onEntryChange,
-                label = "USSD code",
-                supportingText = if (state.isEntryValid) null else "Use format like *700#",
-                isError = !state.isEntryValid,
-                keyboardType = KeyboardType.Phone,
-            )
+            AnimatedVisibility(
+                visible = editingEntry || !state.isEntryValid,
+                enter = expandVertically(HandsfreeMotion.defaultSpring()) + fadeIn(),
+                exit = shrinkVertically(HandsfreeMotion.defaultSpring()) + fadeOut(),
+            ) {
+                IncognitoInput(
+                    value = state.entryCode,
+                    onValueChange = onEntryChange,
+                    label = "USSD code",
+                    supportingText = if (state.isEntryValid) null else "Use format like *700#",
+                    isError = !state.isEntryValid,
+                    keyboardType = KeyboardType.Phone,
+                )
+            }
 
             if (flow.hasAmountInput) {
                 val rangeLabel = if (flow.minAmount != null && flow.maxAmount != null) {
@@ -139,7 +188,7 @@ fun PreFlightSheet(
                     onValueChange = onAmountChange,
                     label = "Amount (GHS)",
                     supportingText = if (state.isAmountValid) {
-                        "$rangeLabel · No E-Levy"
+                        "$rangeLabel · 0% E-Levy"
                     } else {
                         "Enter $rangeLabel"
                     },
@@ -154,7 +203,8 @@ fun PreFlightSheet(
                     val raw = state.variableValues[field.name].orEmpty()
                     val isPhoneLike = field.name.contains("phone", ignoreCase = true) ||
                         field.name.contains("recipient", ignoreCase = true) ||
-                        field.name.contains("number", ignoreCase = true)
+                        field.name.contains("number", ignoreCase = true) ||
+                        field.type.equals("phone", ignoreCase = true)
                     val isValid = if (raw.trim().isEmpty()) {
                         !field.required
                     } else {
@@ -162,67 +212,64 @@ fun PreFlightSheet(
                             runCatching { Regex(p).matches(raw.trim()) }.getOrDefault(false)
                         } ?: true
                     }
-                    IncognitoInput(
-                        value = raw,
-                        onValueChange = { onVariableChange(field.name, it) },
-                        label = field.label,
-                        supportingText = if (isValid) null else "Invalid ${field.label.lowercase()}",
-                        isError = !isValid,
-                        keyboardType = if (isPhoneLike) KeyboardType.Phone else KeyboardType.Text,
-                    )
-                }
-
-            if (availableSims.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    availableSims.forEach { sim ->
-                        FilterChip(
-                            selected = state.selectedSim?.subscriptionId == sim.subscriptionId,
-                            onClick = { onSimSelect(sim) },
-                            label = { Text(sim.label, style = HandsfreeTypography.Label) },
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        IncognitoInput(
+                            value = raw,
+                            onValueChange = { onVariableChange(field.name, it) },
+                            label = field.label,
+                            supportingText = if (isValid) null else "Invalid ${field.label.lowercase()}",
+                            isError = !isValid,
+                            keyboardType = if (isPhoneLike) KeyboardType.Phone else KeyboardType.Text,
+                            modifier = Modifier.weight(1f),
                         )
+                        if (isPhoneLike) {
+                            IconButton(
+                                onClick = {
+                                    haptics.tick()
+                                    onPickContact(field.name)
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .background(colors.elevated, HandsfreeTheme.shapes.input),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PersonAdd,
+                                    contentDescription = "Pick contact",
+                                    tint = colors.brandPrimary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
                     }
                 }
+
+            if (availableSims.size >= 2) {
+                SegmentedControl(
+                    options = availableSims.map { it.subscriptionId to it.label },
+                    selected = state.selectedSim?.subscriptionId ?: availableSims.first().subscriptionId,
+                    onSelect = { subId ->
+                        onSimSelect(availableSims.firstOrNull { it.subscriptionId == subId })
+                    },
+                )
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(
-                    0L to "Fast",
-                    1_000L to "Normal",
-                    2_000L to "Slow",
-                ).forEach { (delayVal, label) ->
-                    FilterChip(
-                        selected = stepDelayMs == delayVal,
-                        onClick = { onStepDelayChange(delayVal) },
-                        label = { Text(label, style = HandsfreeTypography.Label) },
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             HandsfreePrimaryButton(
                 text = "Dial",
                 icon = Icons.Rounded.Phone,
                 enabled = state.canConfirm && !isRunning,
-                onClick = onConfirm,
+                onClick = {
+                    haptics.confirmPulse()
+                    onConfirm()
+                },
             )
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = "Cancel",
-                    style = HandsfreeTypography.Title,
-                    color = colors.textSecondary,
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
+
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }

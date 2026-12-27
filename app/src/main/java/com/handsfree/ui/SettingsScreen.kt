@@ -1,48 +1,54 @@
 package com.handsfree.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccessibilityNew
-import androidx.compose.material.icons.rounded.BatteryAlert
-import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Widgets
-import androidx.compose.material.icons.rounded.WifiOff
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.handsfree.data.ThemeMode
 import com.handsfree.data.UserPrefs
 import com.handsfree.designsystem.components.CarrierBadge
-import com.handsfree.designsystem.components.HandsfreeCard
-import com.handsfree.designsystem.components.TrustStatusPill
 import com.handsfree.designsystem.theme.HandsfreeTheme
 import com.handsfree.designsystem.theme.HandsfreeTypography
 import com.handsfree.telecom.SimProfile
@@ -53,13 +59,41 @@ private val SUPPORTED_CARRIERS = listOf(
     "620-03" to "AT",
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+private val SPEED_OPTIONS = listOf(
+    0L to Pair("Fast", "Instant replies"),
+    1_000L to Pair("Normal", "Balanced pacing"),
+    2_000L to Pair("Slow", "Extra safe for slow networks"),
+)
+
+private val THEME_OPTIONS = listOf(
+    ThemeMode.SYSTEM to Pair("System", "Matches your phone"),
+    ThemeMode.LIGHT to Pair("Light", "Bright daylight theme"),
+    ThemeMode.DARK to Pair("Dark", "Easy on the eyes"),
+)
+
+private enum class SettingsSheet {
+    SPEED,
+    THEME,
+    SIM_ROUTING,
+    BATTERY_TIPS,
+}
+
+/**
+ * Pushed Settings screen (3-tab shell) modeled on iOS Settings, Bitwarden, Mihon, Seal, and StreetComplete:
+ * - Single back action (top-left circular arrow + BackHandler)
+ * - Self-disappearing Automation banner when disabled
+ * - Zero chip soup: value subtitles open clean modal picker sheets with checkmarks
+ * - Single-owner toggle row for High contrast
+ * - SIM routing hidden on single-SIM devices
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     automationEnabled: Boolean,
     userPrefs: UserPrefs,
     availableSims: List<SimProfile>,
-    onOpenAccessibilitySettings: () -> Unit,
+    onBack: () -> Unit,
+    onOpenAutomation: () -> Unit,
     onStepDelayChange: (Long) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onHighContrastChange: (Boolean) -> Unit,
@@ -68,258 +102,331 @@ fun SettingsScreen(
     onOpenDisclosure: () -> Unit,
 ) {
     val colors = HandsfreeTheme.colors
+    val haptics = LocalHapticFeedback.current
+    var activeSheet by remember { mutableStateOf<SettingsSheet?>(null) }
+
+    BackHandler(enabled = activeSheet == null, onBack = onBack)
+
+    val speedLabel = SPEED_OPTIONS.firstOrNull { it.first == userPrefs.stepDelayMs }?.second?.first ?: "Normal"
+    val themeLabel = THEME_OPTIONS.firstOrNull { it.first == userPrefs.themeMode }?.second?.first ?: "System"
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = HandsfreeTheme.spacing.screenPadding)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(HandsfreeTheme.spacing.md),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = HandsfreeTheme.spacing.screenPadding),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "Settings",
-            style = HandsfreeTypography.Display,
-            color = colors.textPrimary,
-        )
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Automation service status
-        HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
-            SectionHeader(icon = Icons.Rounded.AccessibilityNew, title = "Automation")
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TrustStatusPill(
-                    isReady = automationEnabled,
-                    readyText = "ON",
-                    actionText = "OFF",
-                    onClick = onOpenAccessibilitySettings,
-                )
-                OutlinedButton(onClick = onOpenAccessibilitySettings) {
-                    Text("Open settings", style = HandsfreeTypography.Label)
-                }
-            }
-        }
-
-        // Step pacing
-        HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
-            SectionHeader(icon = Icons.Rounded.Speed, title = "Speed")
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(
-                    0L to "Fast",
-                    1_000L to "Normal",
-                    2_000L to "Slow",
-                ).forEach { (delayVal, label) ->
-                    FilterChip(
-                        selected = userPrefs.stepDelayMs == delayVal,
-                        onClick = { onStepDelayChange(delayVal) },
-                        label = { Text(label, style = HandsfreeTypography.Label) },
-                    )
-                }
-            }
-        }
-
-        // Home widget shortcut
-        HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SectionHeader(icon = Icons.Rounded.Widgets, title = "Home widget")
-                OutlinedButton(onClick = onPinWidget) {
-                    Text("Add", style = HandsfreeTypography.Label)
-                }
-            }
-        }
-
-        // Appearance
-        HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
-            SectionHeader(icon = Icons.Rounded.DarkMode, title = "Appearance")
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(
-                    ThemeMode.SYSTEM to "System",
-                    ThemeMode.LIGHT to "Light",
-                    ThemeMode.DARK to "Dark",
-                ).forEach { (mode, label) ->
-                    FilterChip(
-                        selected = userPrefs.themeMode == mode,
-                        onClick = { onThemeModeChange(mode) },
-                        label = { Text(label, style = HandsfreeTypography.Label) },
-                    )
-                }
-            }
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 4.dp),
-                color = colors.cardBorder,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CircularIconButton(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Back",
+                onClick = {
+                    haptics.tick()
+                    onBack()
+                },
             )
-            Row(
+            Text(
+                text = "Settings",
+                style = HandsfreeTypography.Display,
+                color = colors.textPrimary,
+            )
+        }
+
+        // Self-disappearing setup banner (Seal pattern)
+        AnimatedVisibility(
+            visible = !automationEnabled,
+            enter = expandVertically(HandsfreeMotion.defaultSpring()) + fadeIn(),
+            exit = shrinkVertically(HandsfreeMotion.defaultSpring()) + fadeOut(),
+        ) {
+            GroupedSection {
+                GroupedNavRow(
+                    title = "Turn on automation",
+                    subtitle = "Required to step through menus automatically",
+                    icon = Icons.Rounded.AccessibilityNew,
+                    iconTint = colors.error,
+                    onClick = {
+                        haptics.tick()
+                        onOpenAutomation()
+                    },
+                )
+            }
+        }
+
+        GroupedSection(title = "General") {
+            GroupedNavRow(
+                title = "Automation",
+                subtitle = null,
+                icon = Icons.Rounded.AccessibilityNew,
+                iconTint = if (automationEnabled) colors.confirmed else colors.error,
+                trailingValue = if (automationEnabled) "On" else "Off",
+                showDivider = true,
+                onClick = {
+                    haptics.tick()
+                    onOpenAutomation()
+                },
+            )
+            GroupedNavRow(
+                title = "Speed",
+                subtitle = null,
+                icon = Icons.Rounded.Speed,
+                iconTint = colors.brandPrimary,
+                trailingValue = speedLabel,
+                showDivider = true,
+                onClick = {
+                    haptics.tick()
+                    activeSheet = SettingsSheet.SPEED
+                },
+            )
+            if (availableSims.size >= 2) {
+                GroupedNavRow(
+                    title = "SIM routing",
+                    subtitle = null,
+                    icon = Icons.Rounded.SimCard,
+                    iconTint = colors.brandPrimary,
+                    trailingValue = if (userPrefs.preferredSimByCarrier.isEmpty()) "Auto" else "Custom",
+                    showDivider = true,
+                    onClick = {
+                        haptics.tick()
+                        activeSheet = SettingsSheet.SIM_ROUTING
+                    },
+                )
+            }
+            GroupedNavRow(
+                title = "Home widget",
+                subtitle = "Pin quick shortcut to your home screen",
+                icon = Icons.Rounded.Widgets,
+                iconTint = colors.brandPrimary,
+                showDivider = false,
+                onClick = {
+                    haptics.tick()
+                    onPinWidget()
+                },
+            )
+        }
+
+        GroupedSection(title = "Appearance") {
+            GroupedNavRow(
+                title = "Theme",
+                subtitle = null,
+                icon = Icons.Rounded.DarkMode,
+                iconTint = colors.brandPrimary,
+                trailingValue = themeLabel,
+                showDivider = true,
+                onClick = {
+                    haptics.tick()
+                    activeSheet = SettingsSheet.THEME
+                },
+            )
+            GroupedToggleRow(
+                title = "High contrast",
+                subtitle = "Stronger text and borders in sunlight",
+                icon = Icons.Rounded.Contrast,
+                iconTint = colors.brandPrimary,
+                checked = userPrefs.highContrastMode,
+                onCheckedChange = onHighContrastChange,
+                showDivider = false,
+            )
+        }
+
+        GroupedSection(title = "Privacy & Help") {
+            GroupedNavRow(
+                title = "Accessibility disclosure",
+                subtitle = "How Handsfree reads USSD menus",
+                icon = Icons.Rounded.Lock,
+                iconTint = colors.pinHandoff,
+                showDivider = true,
+                onClick = {
+                    haptics.tick()
+                    onOpenDisclosure()
+                },
+            )
+            GroupedNavRow(
+                title = "Battery tips",
+                subtitle = "Keep automation from pausing",
+                icon = Icons.Rounded.BatteryChargingFull,
+                iconTint = colors.pending,
+                showDivider = false,
+                onClick = {
+                    haptics.tick()
+                    activeSheet = SettingsSheet.BATTERY_TIPS
+                },
+            )
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+    }
+
+    activeSheet?.let { sheet ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { activeSheet = null },
+            sheetState = sheetState,
+            dragHandle = { BottomSheetDefaults.DragHandle(color = colors.cardBorder) },
+            shape = HandsfreeTheme.shapes.sheet,
+            containerColor = colors.card,
+            contentColor = colors.textPrimary,
+        ) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onHighContrastChange(!userPrefs.highContrastMode) }
-                    .padding(vertical = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Contrast,
-                        contentDescription = null,
-                        tint = colors.brandPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = "High contrast",
-                        style = HandsfreeTypography.Title,
-                        color = colors.textPrimary,
-                    )
-                }
-                Switch(
-                    checked = userPrefs.highContrastMode,
-                    onCheckedChange = onHighContrastChange,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colors.onBrandPrimary,
-                        checkedTrackColor = colors.brandPrimary,
-                        uncheckedThumbColor = colors.textSecondary,
-                        uncheckedTrackColor = colors.elevated,
-                        uncheckedBorderColor = colors.cardBorder,
-                    ),
-                )
-            }
-        }
-
-        // SIM routing
-        HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
-            SectionHeader(icon = Icons.Rounded.SimCard, title = "SIM")
-            if (availableSims.isEmpty()) {
-                Text(
-                    text = "Uses your default SIM.",
-                    style = HandsfreeTypography.Body,
-                    color = colors.textSecondary,
-                )
-            } else {
-                SUPPORTED_CARRIERS.forEach { (mccMnc, carrierName) ->
-                    val preferredSubId = userPrefs.preferredSimByCarrier[mccMnc]
-                    Column(
-                        modifier = Modifier.padding(top = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        CarrierBadge(carrierName, mccMnc)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            FilterChip(
-                                selected = preferredSubId == null,
-                                onClick = { onPreferredSimChange(mccMnc, null) },
-                                label = { Text("Auto", style = HandsfreeTypography.Label) },
+                when (sheet) {
+                    SettingsSheet.SPEED -> {
+                        Text("Speed", style = HandsfreeTypography.Headline, color = colors.textPrimary)
+                        SPEED_OPTIONS.forEachIndexed { index, (delayVal, meta) ->
+                            OptionCheckRow(
+                                title = meta.first,
+                                subtitle = meta.second,
+                                selected = userPrefs.stepDelayMs == delayVal,
+                                showDivider = index < SPEED_OPTIONS.lastIndex,
+                                onClick = {
+                                    haptics.tick()
+                                    onStepDelayChange(delayVal)
+                                    activeSheet = null
+                                },
                             )
-                            availableSims.forEach { sim ->
-                                FilterChip(
-                                    selected = preferredSubId == sim.subscriptionId,
-                                    onClick = { onPreferredSimChange(mccMnc, sim.subscriptionId) },
-                                    label = { Text(sim.label, style = HandsfreeTypography.Label) },
+                        }
+                    }
+                    SettingsSheet.THEME -> {
+                        Text("Theme", style = HandsfreeTypography.Headline, color = colors.textPrimary)
+                        THEME_OPTIONS.forEachIndexed { index, (mode, meta) ->
+                            OptionCheckRow(
+                                title = meta.first,
+                                subtitle = meta.second,
+                                selected = userPrefs.themeMode == mode,
+                                showDivider = index < THEME_OPTIONS.lastIndex,
+                                onClick = {
+                                    haptics.tick()
+                                    onThemeModeChange(mode)
+                                    activeSheet = null
+                                },
+                            )
+                        }
+                    }
+                    SettingsSheet.SIM_ROUTING -> {
+                        Text("SIM routing", style = HandsfreeTypography.Headline, color = colors.textPrimary)
+                        val simOptions = listOf<Pair<Int?, String>>(null to "Auto") +
+                            availableSims.map { it.subscriptionId to it.label }
+                        SUPPORTED_CARRIERS.forEach { (mccMnc, carrierName) ->
+                            val preferred = userPrefs.preferredSimByCarrier[mccMnc]
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CarrierBadge(carrierName, mccMnc)
+                                SegmentedControl(
+                                    options = simOptions,
+                                    selected = preferred,
+                                    onSelect = { subId -> onPreferredSimChange(mccMnc, subId) },
                                 )
                             }
+                        }
+                    }
+                    SettingsSheet.BATTERY_TIPS -> {
+                        Text("Battery tips", style = HandsfreeTypography.Headline, color = colors.textPrimary)
+                        Text(
+                            text = "If automation turns off in the background, allow Handsfree to run freely:",
+                            style = HandsfreeTypography.Body,
+                            color = colors.textSecondary,
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                            TipRow("Samsung", "Battery → Unrestricted", showDivider = true)
+                            TipRow("Tecno / Infinix", "Allow auto-start", showDivider = true)
+                            TipRow("Xiaomi / Redmi", "Battery saver → No restrictions", showDivider = false)
                         }
                     }
                 }
             }
         }
+    }
+}
 
-        // Privacy
-        HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
-            SectionHeader(icon = Icons.Rounded.Lock, title = "Privacy")
-            SimplePrivacyRow(icon = Icons.Rounded.WifiOff, label = "Works offline")
-            SimplePrivacyRow(icon = Icons.Rounded.Lock, label = "Stays on this phone")
-            SimplePrivacyRow(icon = Icons.Rounded.VerifiedUser, label = "Never reads your PIN")
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 4.dp),
-                color = colors.cardBorder,
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenDisclosure)
-                    .padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+@Composable
+private fun OptionCheckRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    showDivider: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = HandsfreeTheme.colors
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "Accessibility disclosure",
-                    style = HandsfreeTypography.Title,
-                    color = colors.textPrimary,
+                    text = title,
+                    style = HandsfreeTypography.Title.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = if (selected) colors.brandPrimary else colors.textPrimary,
                 )
+                Text(
+                    text = subtitle,
+                    style = HandsfreeTypography.Label,
+                    color = colors.textSecondary,
+                )
+            }
+            if (selected) {
                 Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = colors.textSecondary,
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Selected",
+                    tint = colors.brandPrimary,
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }
+        if (showDivider) {
+            InsetRowDivider(startDp = 0, endDp = 0)
+        }
+    }
+}
 
-        // Battery tips
-        HandsfreeCard(modifier = Modifier.fillMaxWidth()) {
-            SectionHeader(icon = Icons.Rounded.BatteryAlert, title = "Keep running")
+@Composable
+private fun TipRow(
+    brand: String,
+    setting: String,
+    showDivider: Boolean,
+) {
+    val colors = HandsfreeTheme.colors
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                text = "Samsung: Battery → Unrestricted\nTecno / Infinix: Allow auto-start\nXiaomi: Battery saver → No limits",
+                text = brand,
+                style = HandsfreeTypography.Title.copy(fontWeight = FontWeight.Medium),
+                color = colors.textPrimary,
+            )
+            Text(
+                text = setting,
                 style = HandsfreeTypography.Label,
                 color = colors.textSecondary,
             )
         }
-
-        Spacer(modifier = Modifier.height(16.dp))
-    }
-}
-
-@Composable
-private fun SectionHeader(icon: ImageVector, title: String) {
-    val colors = HandsfreeTheme.colors
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.brandPrimary,
-            modifier = Modifier.size(20.dp),
-        )
-        Text(
-            text = title,
-            style = HandsfreeTypography.Headline,
-            color = colors.textPrimary,
-        )
-    }
-}
-
-@Composable
-private fun SimplePrivacyRow(icon: ImageVector, label: String) {
-    val colors = HandsfreeTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.confirmed,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(text = label, style = HandsfreeTypography.Body, color = colors.textPrimary)
+        if (showDivider) {
+            InsetRowDivider(startDp = 0, endDp = 0)
+        }
     }
 }

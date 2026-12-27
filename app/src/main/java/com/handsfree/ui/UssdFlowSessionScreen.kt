@@ -1,6 +1,21 @@
 package com.handsfree.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,22 +31,33 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -39,11 +65,14 @@ import com.handsfree.data.HistoryStatus
 import com.handsfree.designsystem.theme.HandsfreeTheme
 import com.handsfree.designsystem.theme.HandsfreeTypography
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /**
- * Dedicated full-screen page for ALL USSD flow runs (running + outcome/error).
- * Calm surface, circular back button, centered status indicator, exact carrier response,
- * and balanced Retry / Back pill actions.
+ * Dedicated full-screen USSD instrument (zero duplicate back arrows):
+ * - Header shows ONLY flow title, carrier dot, and entry code
+ * - Running state: breathing concentric pulse ring + rotating arc + live elapsed timer + thumb Stop pill
+ * - Outcome state: momentum-spring status badge + path-drawn animated checkmark synced with haptic pulse + Retry / Done pills
+ * - System back wired cleanly via BackHandler
  */
 @Composable
 fun UssdFlowSessionScreen(
@@ -53,230 +82,423 @@ fun UssdFlowSessionScreen(
     onBack: () -> Unit,
 ) {
     val colors = HandsfreeTheme.colors
+    val haptics = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
+
+    BackHandler {
+        if (session.isRunning) onStop() else onBack()
+    }
+
+    var elapsedSeconds by remember(session.startedAtMs) { mutableLongStateOf(0L) }
+    LaunchedEffect(session.isRunning, session.startedAtMs) {
+        val origin = if (session.startedAtMs > 0L) session.startedAtMs else System.currentTimeMillis()
+        while (session.isRunning) {
+            elapsedSeconds = ((System.currentTimeMillis() - origin) / 1_000L).coerceAtLeast(0L)
+            delay(500L)
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas)
             .safeDrawingPadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 24.dp, vertical = 16.dp),
     ) {
-        // Minimal top bar — circular back button + flow title only (no version stamp)
+        // Quiet title header — NO duplicate top-left back arrow
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(10.dp)
                     .clip(CircleShape)
-                    .background(colors.elevated),
-                contentAlignment = Alignment.Center,
-            ) {
-                IconButton(
-                    onClick = if (session.isRunning) onStop else onBack,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
+                    .background(colors.carrierAccent(session.flow.mccMnc)),
+            )
             Column {
                 Text(
                     text = session.flow.title,
-                    style = HandsfreeTypography.Headline.copy(fontWeight = FontWeight.Medium),
+                    style = HandsfreeTypography.Headline,
                     color = colors.textPrimary,
                 )
                 Text(
                     text = session.entryCode,
-                    style = HandsfreeTypography.tabular(HandsfreeTypography.Caption),
+                    style = HandsfreeTypography.MonoCode,
                     color = colors.textSecondary,
                 )
             }
         }
 
-        // Centered body
+        // Centered visual state
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
             contentAlignment = Alignment.Center,
         ) {
-            if (session.isRunning) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(44.dp),
-                        strokeWidth = 3.5.dp,
-                        color = colors.brandPrimary,
-                        trackColor = colors.elevated,
-                    )
-                    Text(
-                        text = "Running…",
-                        style = HandsfreeTypography.Headline.copy(fontWeight = FontWeight.Medium),
-                        color = colors.textPrimary,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        text = if (session.flow.noPinWarning == null) {
-                            "Follow the prompt. Enter your PIN if asked."
-                        } else {
-                            "Follow the USSD prompt below."
-                        },
-                        style = HandsfreeTypography.Body,
-                        color = colors.textSecondary,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = onStop,
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(1.dp, colors.cardBorder),
-                    ) {
-                        Text(
-                            text = "Stop",
-                            style = HandsfreeTypography.Title.copy(fontWeight = FontWeight.Medium),
-                            color = colors.textPrimary,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-                        )
+            AnimatedContent(
+                targetState = session.isRunning,
+                transitionSpec = {
+                    if (reduceMotion) {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    } else {
+                        (fadeIn(tween(240)) + scaleIn(initialScale = 0.94f)) togetherWith fadeOut(tween(180))
                     }
-                }
-            } else {
-                val status = session.outcomeStatus ?: HistoryStatus.UNKNOWN
-                val (badgeBg, badgeFg, badgeIcon, headingText) = when (status) {
-                    HistoryStatus.CONFIRMED -> Quad(
-                        colors.confirmedContainer,
-                        colors.confirmed,
-                        Icons.Rounded.Check,
-                        "${session.flow.shortTitle} Complete",
+                },
+                label = "session_state",
+            ) { running ->
+                if (running) {
+                    RunningStateView(
+                        elapsedSeconds = elapsedSeconds,
+                        hasPinStep = session.flow.noPinWarning == null,
                     )
-                    HistoryStatus.FAILED -> Quad(
-                        colors.errorContainer,
-                        colors.error,
-                        Icons.Rounded.PriorityHigh,
-                        "${session.flow.shortTitle} Failed",
-                    )
-                    HistoryStatus.HALTED -> Quad(
-                        colors.errorContainer,
-                        colors.error,
-                        Icons.Rounded.PriorityHigh,
-                        "${session.flow.shortTitle} Stopped",
-                    )
-                    HistoryStatus.PENDING -> Quad(
-                        colors.pendingContainer,
-                        colors.pending,
-                        Icons.Rounded.Schedule,
-                        "${session.flow.shortTitle} Pending",
-                    )
-                    HistoryStatus.STOPPED -> Quad(
-                        colors.elevated,
-                        colors.textSecondary,
-                        Icons.Rounded.Close,
-                        "Cancelled",
-                    )
-                    HistoryStatus.UNKNOWN -> Quad(
-                        colors.elevated,
-                        colors.brandPrimary,
-                        Icons.Rounded.Check,
-                        "${session.flow.shortTitle} Done",
-                    )
-                }
-
-                val message = session.receiptText?.takeIf { it.isNotBlank() }
-                    ?: session.summary
-
-                val metaParts = buildList {
-                    session.amountGhs?.let { add("GHS ${String.format(Locale.US, "%.2f", it)}") }
-                    session.feeGhs?.let { add("Fee ${String.format(Locale.US, "%.2f", it)}") }
-                    session.txId?.let { add("Ref $it") }
-                }
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(68.dp)
-                            .clip(CircleShape)
-                            .background(badgeBg),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = badgeIcon,
-                            contentDescription = null,
-                            tint = badgeFg,
-                            modifier = Modifier.size(34.dp),
-                        )
-                    }
-                    Text(
-                        text = headingText,
-                        style = HandsfreeTypography.Headline.copy(fontWeight = FontWeight.Medium),
-                        color = badgeFg,
-                        textAlign = TextAlign.Center,
-                    )
-                    if (metaParts.isNotEmpty()) {
-                        Text(
-                            text = metaParts.joinToString(" · "),
-                            style = HandsfreeTypography.tabular(HandsfreeTypography.Label),
-                            color = colors.textSecondary,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                    Text(
-                        text = message,
-                        style = HandsfreeTypography.Body,
-                        color = colors.textPrimary,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = onRetry,
-                            shape = RoundedCornerShape(999.dp),
-                            border = BorderStroke(1.dp, colors.cardBorder),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                        ) {
-                            Text(
-                                text = "Retry",
-                                style = HandsfreeTypography.Title.copy(fontWeight = FontWeight.Medium),
-                                color = colors.textPrimary,
-                            )
-                        }
-                        Button(
-                            onClick = onBack,
-                            shape = RoundedCornerShape(999.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.brandPrimary,
-                                contentColor = colors.onBrandPrimary,
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                        ) {
-                            Text(
-                                text = "Back",
-                                style = HandsfreeTypography.Title.copy(fontWeight = FontWeight.Medium),
-                            )
-                        }
-                    }
+                } else {
+                    OutcomeStateView(session = session)
                 }
             }
+        }
+
+        // Single consistent bottom thumb-zone action area
+        if (session.isRunning) {
+            OutlinedButton(
+                onClick = {
+                    haptics.tick()
+                    onStop()
+                },
+                shape = HandsfreeTheme.shapes.pill,
+                border = BorderStroke(1.dp, colors.cardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+            ) {
+                Text(
+                    text = "Stop",
+                    style = HandsfreeTypography.Title,
+                    color = colors.textPrimary,
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        haptics.tick()
+                        onRetry()
+                    },
+                    shape = HandsfreeTheme.shapes.pill,
+                    border = BorderStroke(1.dp, colors.cardBorder),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp),
+                ) {
+                    Text(
+                        text = "Retry",
+                        style = HandsfreeTypography.Title,
+                        color = colors.textPrimary,
+                    )
+                }
+                Button(
+                    onClick = {
+                        haptics.tick()
+                        onBack()
+                    },
+                    shape = HandsfreeTheme.shapes.pill,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.brandPrimary,
+                        contentColor = colors.onBrandPrimary,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp),
+                ) {
+                    Text(
+                        text = "Done",
+                        style = HandsfreeTypography.Title,
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun RunningStateView(
+    elapsedSeconds: Long,
+    hasPinStep: Boolean,
+) {
+    val colors = HandsfreeTheme.colors
+    val reduceMotion = LocalReduceMotion.current
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        modifier = Modifier.padding(horizontal = 12.dp),
+    ) {
+        if (reduceMotion) {
+            Box(
+                modifier = Modifier
+                    .size(96.dp)
+                    .clip(CircleShape)
+                    .background(colors.brandContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(colors.brandPrimary),
+                )
+            }
+        } else {
+            val infinite = rememberInfiniteTransition(label = "ussd_pulse")
+            val pulseScale by infinite.animateFloat(
+                initialValue = 0.85f,
+                targetValue = 1.25f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1_600, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "pulse_scale",
+            )
+            val pulseAlpha by infinite.animateFloat(
+                initialValue = 0.35f,
+                targetValue = 0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1_600, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "pulse_alpha",
+            )
+            val sweepAngle by infinite.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1_150, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "arc_angle",
+            )
+
+            Box(
+                modifier = Modifier.size(124.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(modifier = Modifier.size(124.dp)) {
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val baseR = size.minDimension * 0.36f
+                    drawCircle(
+                        color = colors.brandPrimary.copy(alpha = pulseAlpha),
+                        radius = baseR * pulseScale,
+                        center = center,
+                    )
+                    drawCircle(
+                        color = colors.brandContainer,
+                        radius = baseR,
+                        center = center,
+                    )
+                    val stroke = 4.dp.toPx()
+                    val arcSize = baseR * 2f - stroke
+                    drawArc(
+                        color = colors.brandPrimary,
+                        startAngle = sweepAngle,
+                        sweepAngle = 100f,
+                        useCenter = false,
+                        topLeft = Offset(center.x - arcSize / 2f, center.y - arcSize / 2f),
+                        size = Size(arcSize, arcSize),
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                }
+            }
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "Running…",
+                style = HandsfreeTypography.Headline,
+                color = colors.textPrimary,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = String.format(Locale.US, "%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60),
+                style = HandsfreeTypography.tabular(HandsfreeTypography.Label),
+                color = colors.textSecondary,
+            )
+        }
+
+        Text(
+            text = if (hasPinStep) {
+                "Follow the prompt. Enter your PIN if asked."
+            } else {
+                "Watch the USSD prompt on screen."
+            },
+            style = HandsfreeTypography.Body,
+            color = colors.textSecondary,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun OutcomeStateView(session: ActiveFlowSession) {
+    val colors = HandsfreeTheme.colors
+    val haptics = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
+
+    val status = session.outcomeStatus ?: HistoryStatus.UNKNOWN
+    val (badgeBg, badgeFg, headingText) = when (status) {
+        HistoryStatus.CONFIRMED -> Triple(colors.confirmedContainer, colors.confirmed, "${session.flow.shortTitle} Complete")
+        HistoryStatus.FAILED -> Triple(colors.errorContainer, colors.error, "${session.flow.shortTitle} Failed")
+        HistoryStatus.HALTED -> Triple(colors.errorContainer, colors.error, "${session.flow.shortTitle} Stopped")
+        HistoryStatus.PENDING -> Triple(colors.pendingContainer, colors.pending, "${session.flow.shortTitle} Pending")
+        HistoryStatus.STOPPED -> Triple(colors.elevated, colors.textSecondary, "Cancelled")
+        HistoryStatus.UNKNOWN -> Triple(colors.brandContainer, colors.brandPrimary, "${session.flow.shortTitle} Done")
+    }
+
+    val badgeScale = remember { Animatable(if (reduceMotion) 1f else 0.7f) }
+    val checkProgress = remember { Animatable(if (reduceMotion) 1f else 0f) }
+
+    // Synchronized haptic + visual arrival on the exact same frame
+    LaunchedEffect(status) {
+        if (status == HistoryStatus.CONFIRMED || status == HistoryStatus.FAILED || status == HistoryStatus.HALTED) {
+            haptics.confirmPulse()
+        }
+        if (!reduceMotion) {
+            badgeScale.animateTo(1f, HandsfreeMotion.outcomeSpring())
+            if (status == HistoryStatus.CONFIRMED || status == HistoryStatus.UNKNOWN) {
+                checkProgress.animateTo(1f, tween(340))
+            }
+        }
+    }
+
+    val metaParts = buildList {
+        session.amountGhs?.let { add("GHS ${String.format(Locale.US, "%.2f", it)}") }
+        session.feeGhs?.let { add("Fee ${String.format(Locale.US, "%.2f", it)}") }
+        session.txId?.let { add("Ref $it") }
+    }
+    val message = session.receiptText?.takeIf { it.isNotBlank() } ?: session.summary
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(80.dp)
+                .graphicsLayer {
+                    scaleX = badgeScale.value
+                    scaleY = badgeScale.value
+                }
+                .clip(CircleShape)
+                .background(badgeBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            when (status) {
+                HistoryStatus.CONFIRMED, HistoryStatus.UNKNOWN -> AnimatedCheckmark(
+                    progress = checkProgress.value,
+                    color = badgeFg,
+                    modifier = Modifier.size(38.dp),
+                )
+                HistoryStatus.FAILED, HistoryStatus.HALTED -> Icon(
+                    imageVector = Icons.Rounded.PriorityHigh,
+                    contentDescription = null,
+                    tint = badgeFg,
+                    modifier = Modifier.size(38.dp),
+                )
+                HistoryStatus.PENDING -> Icon(
+                    imageVector = Icons.Rounded.Schedule,
+                    contentDescription = null,
+                    tint = badgeFg,
+                    modifier = Modifier.size(36.dp),
+                )
+                HistoryStatus.STOPPED -> Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    tint = badgeFg,
+                    modifier = Modifier.size(36.dp),
+                )
+            }
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = headingText,
+                style = HandsfreeTypography.Headline,
+                color = badgeFg,
+                textAlign = TextAlign.Center,
+            )
+            if (metaParts.isNotEmpty()) {
+                Text(
+                    text = metaParts.joinToString(" · "),
+                    style = HandsfreeTypography.tabular(HandsfreeTypography.Label.copy(fontWeight = FontWeight.SemiBold)),
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = colors.card,
+        ) {
+            Text(
+                text = message,
+                style = HandsfreeTypography.Body,
+                color = colors.textPrimary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+            )
         }
     }
 }
 
-private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+@Composable
+private fun AnimatedCheckmark(
+    progress: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val p1 = Offset(w * 0.2f, h * 0.52f)
+        val p2 = Offset(w * 0.42f, h * 0.74f)
+        val p3 = Offset(w * 0.82f, h * 0.30f)
+
+        val seg1Len = 0.38f
+        val path = Path().apply {
+            moveTo(p1.x, p1.y)
+            if (progress <= seg1Len) {
+                val t = (progress / seg1Len).coerceIn(0f, 1f)
+                lineTo(p1.x + (p2.x - p1.x) * t, p1.y + (p2.y - p1.y) * t)
+            } else {
+                lineTo(p2.x, p2.y)
+                val t = ((progress - seg1Len) / (1f - seg1Len)).coerceIn(0f, 1f)
+                lineTo(p2.x + (p3.x - p2.x) * t, p2.y + (p3.y - p2.y) * t)
+            }
+        }
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(
+                width = 4.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+            ),
+        )
+    }
+}

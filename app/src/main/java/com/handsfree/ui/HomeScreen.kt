@@ -1,6 +1,10 @@
 package com.handsfree.ui
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,51 +13,52 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DataUsage
-import androidx.compose.material.icons.rounded.PersonAdd
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.handsfree.data.CatalogFlow
-import com.handsfree.data.FavoriteRecipient
 import com.handsfree.data.FlowCatalog
-import com.handsfree.designsystem.components.TrustStatusPill
+import com.handsfree.data.HistoryEntry
+import com.handsfree.data.HistoryStatus
+import com.handsfree.data.RelativeTimeFormatter
+import com.handsfree.designsystem.components.StatusBadge
+import com.handsfree.designsystem.components.StatusTone
 import com.handsfree.designsystem.theme.HandsfreeTheme
 import com.handsfree.designsystem.theme.HandsfreeTypography
 
 /**
- * Calm consumer Home hub inspired by grouped One UI / M3 Expressive lists.
- * No background USSD strip, no session log, no card-box clutter.
+ * Calm consumer Home hub (3-tab shell):
+ * - Quiet header with Settings gear button (no redundant Settings tab, no loud Ready pill when healthy)
+ * - Self-dismissing Automation banner visible ONLY when automation is off (Seal pattern)
+ * - Primary grouped Services list (1-tap launch for zero-input flows)
+ * - Latest run preview ONLY when history exists
+ * - Post-E-Levy Fee Estimator with animated sliding carrier control
  */
 @Composable
 fun HomeScreen(
     automationEnabled: Boolean,
     isRunning: Boolean,
     savedFlowsCount: Int,
-    favorites: List<FavoriteRecipient>,
-    activeFavoritePhone: String?,
+    latestHistory: HistoryEntry?,
+    onOpenSettings: () -> Unit,
     onFixAutomation: () -> Unit,
     onLaunchFlow: (CatalogFlow) -> Unit,
-    onPickContact: () -> Unit,
-    onSelectFavorite: (FavoriteRecipient) -> Unit,
-    onDeleteFavorite: (FavoriteRecipient) -> Unit,
-    onClearActiveFavorite: () -> Unit,
     onNavigateTab: (AppTab) -> Unit,
 ) {
     val colors = HandsfreeTheme.colors
+    val haptics = LocalHapticFeedback.current
     val telecel = FlowCatalog.bundled[0]
     val mtn = FlowCatalog.bundled[1]
     val totalFlows = FlowCatalog.allBuiltIn.size + savedFlowsCount
@@ -61,11 +66,11 @@ fun HomeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = HandsfreeTheme.spacing.screenPadding)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = HandsfreeTheme.spacing.screenPadding),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -77,15 +82,36 @@ fun HomeScreen(
                 style = HandsfreeTypography.Display,
                 color = colors.textPrimary,
             )
-            TrustStatusPill(
-                isReady = automationEnabled,
-                readyText = "Ready",
-                actionText = "Turn on",
-                onClick = onFixAutomation,
+            CircularIconButton(
+                icon = Icons.Rounded.Settings,
+                contentDescription = "Settings",
+                onClick = {
+                    haptics.tick()
+                    onOpenSettings()
+                },
             )
         }
 
-        // Main Services group
+        // Self-disappearing setup prompt (shows ONLY when automation is off)
+        AnimatedVisibility(
+            visible = !automationEnabled,
+            enter = expandVertically(HandsfreeMotion.defaultSpring()) + fadeIn(),
+            exit = shrinkVertically(HandsfreeMotion.defaultSpring()) + fadeOut(),
+        ) {
+            GroupedSection {
+                GroupedNavRow(
+                    title = "Turn on automation",
+                    subtitle = "Step through USSD menus automatically",
+                    icon = Icons.Rounded.AccessibilityNew,
+                    iconTint = colors.error,
+                    onClick = {
+                        haptics.tick()
+                        onFixAutomation()
+                    },
+                )
+            }
+        }
+
         GroupedSection(title = "Services") {
             GroupedNavRow(
                 title = telecel.title,
@@ -94,7 +120,10 @@ fun HomeScreen(
                 iconTint = colors.carrierTelecel,
                 enabled = !isRunning,
                 showDivider = true,
-                onClick = { onLaunchFlow(telecel) },
+                onClick = {
+                    haptics.tick()
+                    onLaunchFlow(telecel)
+                },
             )
             GroupedNavRow(
                 title = mtn.title,
@@ -103,98 +132,55 @@ fun HomeScreen(
                 iconTint = colors.carrierMtn,
                 enabled = !isRunning,
                 showDivider = true,
-                onClick = { onLaunchFlow(mtn) },
+                onClick = {
+                    haptics.tick()
+                    onLaunchFlow(mtn)
+                },
             )
             GroupedNavRow(
-                title = "All USSD Flows",
-                subtitle = "$totalFlows flows — balances, bundles & numbers",
+                title = "All flows",
+                subtitle = "$totalFlows built-in & saved",
                 icon = Icons.Rounded.Apps,
                 iconTint = colors.brandPrimary,
                 showDivider = false,
-                onClick = { onNavigateTab(AppTab.FLOWS) },
+                onClick = {
+                    haptics.tick()
+                    onNavigateTab(AppTab.FLOWS)
+                },
             )
         }
 
-        // Favorites strip
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Favorites",
-                    style = HandsfreeTypography.Label,
-                    color = colors.textSecondary,
-                    modifier = Modifier.padding(start = 12.dp),
-                )
-                if (activeFavoritePhone != null) {
-                    TextButton(onClick = onClearActiveFavorite) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(" Clear", style = HandsfreeTypography.Caption)
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AssistChip(
-                    onClick = onPickContact,
-                    label = { Text("Add", style = HandsfreeTypography.Label) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.PersonAdd,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
+        latestHistory?.let { entry ->
+            val (label, tone) = entry.status.toBadge()
+            val relTime = RelativeTimeFormatter.formatAge(entry.timestampMs)
+            GroupedSection(title = "Last run") {
+                GroupedNavRow(
+                    title = entry.flowTitle,
+                    subtitle = relTime,
+                    icon = Icons.Rounded.History,
+                    iconTint = colors.carrierAccent(entry.mccMnc),
+                    onClick = {
+                        haptics.tick()
+                        onNavigateTab(AppTab.HISTORY)
+                    },
+                    trailing = {
+                        StatusBadge(label = label, tone = tone)
                     },
                 )
-                favorites.forEach { fav ->
-                    FilterChip(
-                        selected = activeFavoritePhone == fav.phoneNumber,
-                        onClick = { onSelectFavorite(fav) },
-                        label = { Text(fav.label, style = HandsfreeTypography.Label) },
-                    )
-                }
-            }
-            if (activeFavoritePhone != null) {
-                val selectedFav = favorites.firstOrNull { it.phoneNumber == activeFavoritePhone }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Using $activeFavoritePhone",
-                        style = HandsfreeTypography.tabular(HandsfreeTypography.Caption),
-                        color = colors.brandPrimary,
-                    )
-                    if (selectedFav != null) {
-                        TextButton(onClick = { onDeleteFavorite(selectedFav) }) {
-                            Text(
-                                text = "Remove",
-                                style = HandsfreeTypography.Caption,
-                                color = colors.error,
-                            )
-                        }
-                    }
-                }
             }
         }
 
-        // MoMo Fee Estimator
         FeeEstimatorCard()
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(20.dp))
     }
+}
+
+internal fun HistoryStatus.toBadge(): Pair<String, StatusTone> = when (this) {
+    HistoryStatus.CONFIRMED -> "Confirmed" to StatusTone.CONFIRMED
+    HistoryStatus.FAILED -> "Failed" to StatusTone.ERROR
+    HistoryStatus.PENDING -> "Pending" to StatusTone.PENDING
+    HistoryStatus.HALTED -> "Halted" to StatusTone.ERROR
+    HistoryStatus.STOPPED -> "Stopped" to StatusTone.NEUTRAL
+    HistoryStatus.UNKNOWN -> "Done" to StatusTone.NEUTRAL
 }

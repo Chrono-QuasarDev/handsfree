@@ -91,13 +91,25 @@ class HandsfreeStateTest {
     }
 
     @Test
-    fun viewModelTransitionsTabsFilterAndOnboarding() {
+    fun viewModelTransitionsTabsSettingsFilterAndOnboarding() {
+        assertEquals(listOf(AppTab.HOME, AppTab.FLOWS, AppTab.HISTORY), AppTab.entries)
+        assertEquals(listOf(OnboardingStep.WELCOME, OnboardingStep.DISCLOSURE), OnboardingStep.entries)
+
         val vm = HandsfreeViewModel()
         assertEquals(AppTab.HOME, vm.uiState.value.activeTab)
+        assertFalse(vm.uiState.value.settingsOpen)
         assertEquals(OnboardingStep.WELCOME, vm.uiState.value.onboardingStep)
 
+        vm.openSettings()
+        assertTrue(vm.uiState.value.settingsOpen)
+
+        vm.closeSettings()
+        assertFalse(vm.uiState.value.settingsOpen)
+
+        vm.openSettings()
         vm.selectTab(AppTab.FLOWS)
         assertEquals(AppTab.FLOWS, vm.uiState.value.activeTab)
+        assertFalse(vm.uiState.value.settingsOpen)
 
         vm.setFlowFilter("620-02")
         assertEquals("620-02", vm.uiState.value.flowFilterMccMnc)
@@ -221,5 +233,41 @@ class HandsfreeStateTest {
         assertEquals("*700#", preFlight.entryCode)
         assertEquals("5", preFlight.amountText)
         assertTrue(preFlight.canConfirm)
+    }
+
+    @Test
+    fun directFlowsSkipPreFlightAndPreserveRetrySimMetadata() {
+        val airtimeBalance = FlowCatalog.byId("gh-airtime-balance")!!
+        assertFalse(airtimeBalance.requiresPreFlight)
+        assertFalse(airtimeBalance.hasPhoneInput)
+        assertFalse(mtnFlow.requiresPreFlight)
+        assertTrue(telecelFlow.requiresPreFlight)
+        assertFalse(telecelFlow.hasPhoneInput)
+
+        val vm = HandsfreeViewModel()
+        vm.markRunStarted(
+            flow = airtimeBalance,
+            entryCode = "*124#",
+            simLabel = "SIM 1 · MTN",
+            subscriptionId = 42,
+            startedAtMs = 123_456L,
+        )
+        val running = vm.uiState.value.activeSession!!
+        assertEquals(42, running.subscriptionId)
+        assertEquals("SIM 1 · MTN", running.simLabel)
+        assertEquals(123_456L, running.startedAtMs)
+
+        vm.onCoordinatorStateChanged(
+            FlowUiState(
+                isRunning = false,
+                statusText = "Done",
+                lastResultText = "Balance: GHS 12.50",
+            ),
+            nowMs = 125_000L,
+        )
+        val done = vm.uiState.value.activeSession!!
+        assertEquals(42, done.subscriptionId)
+        assertEquals("SIM 1 · MTN", done.simLabel)
+        assertEquals(123_456L, done.startedAtMs)
     }
 }
