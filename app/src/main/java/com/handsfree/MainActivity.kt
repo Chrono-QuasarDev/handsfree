@@ -95,9 +95,10 @@ import com.handsfree.ui.HandsfreeViewModel
 import com.handsfree.ui.HistoryScreen
 import com.handsfree.ui.HomeScreen
 import com.handsfree.ui.LocalReduceMotion
+import androidx.compose.foundation.layout.statusBarsPadding
+import com.handsfree.ui.FlowSetupScreen
 import com.handsfree.ui.OnboardingHost
 import com.handsfree.ui.OnboardingStep
-import com.handsfree.ui.PreFlightSheet
 import com.handsfree.ui.SettingsScreen
 import com.handsfree.ui.UssdFlowSessionScreen
 import com.handsfree.ui.rememberSystemReduceMotion
@@ -112,6 +113,7 @@ import kotlinx.coroutines.launch
 private enum class RootDestination {
     ONBOARDING,
     SESSION,
+    SETUP,
     SETTINGS,
     TABS,
 }
@@ -438,6 +440,7 @@ class MainActivity : ComponentActivity() {
                     val rootDestination = when {
                         !userPrefs.onboardingCompleted || showDisclosureReview -> RootDestination.ONBOARDING
                         activeSession != null -> RootDestination.SESSION
+                        uiState.preFlight != null -> RootDestination.SETUP
                         uiState.settingsOpen -> RootDestination.SETTINGS
                         else -> RootDestination.TABS
                     }
@@ -457,11 +460,11 @@ class MainActivity : ComponentActivity() {
                                         (slideInVertically(HandsfreeMotion.offsetSpring()) { it / 6 } + fadeIn()) togetherWith fadeOut()
                                     initialState == RootDestination.SESSION ->
                                         fadeIn() togetherWith (slideOutVertically(HandsfreeMotion.offsetSpring()) { it / 6 } + fadeOut())
-                                    // Pushed Settings slides in/out from trailing edge
-                                    targetState == RootDestination.SETTINGS ->
+                                    // Pushed full-screen pages (Settings & Flow Setup) slide from trailing edge
+                                    targetState == RootDestination.SETTINGS || targetState == RootDestination.SETUP ->
                                         (slideInHorizontally(HandsfreeMotion.offsetSpring()) { it } + fadeIn()) togetherWith
                                             (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { -it / 5 } + fadeOut())
-                                    initialState == RootDestination.SETTINGS ->
+                                    initialState == RootDestination.SETTINGS || initialState == RootDestination.SETUP ->
                                         (slideInHorizontally(HandsfreeMotion.offsetSpring()) { -it / 5 } + fadeIn()) togetherWith
                                             (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { it } + fadeOut())
                                     else -> fadeIn() togetherWith fadeOut()
@@ -519,6 +522,56 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onBack = { viewModel.dismissSession() },
                                     )
+                                }
+                            }
+
+                            RootDestination.SETUP -> {
+                                uiState.preFlight?.let { preFlight ->
+                                    Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                                        FlowSetupScreen(
+                                            state = preFlight,
+                                            availableSims = uiState.availableSims,
+                                            isRunning = runnerState.isRunning,
+                                            onEntryChange = { viewModel.updatePreFlightEntry(it) },
+                                            onAmountChange = { viewModel.updatePreFlightAmount(it) },
+                                            onVariableChange = { name, value ->
+                                                viewModel.updatePreFlightVariable(name, value)
+                                            },
+                                            onSimSelect = { viewModel.updatePreFlightSim(it) },
+                                            onPickContact = { fieldName ->
+                                                pendingContactField = fieldName
+                                                val intent = Intent(
+                                                    Intent.ACTION_PICK,
+                                                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                                                )
+                                                contactPickerLauncher.launch(intent)
+                                            },
+                                            onConfirm = {
+                                                val flow = preFlight.flow
+                                                val entry = preFlight.entryCode.trim()
+                                                val vars = preFlight.resolvedVariables()
+                                                val selectedSim = preFlight.selectedSim
+                                                val subId = selectedSim?.subscriptionId
+                                                val simLabel = selectedSim?.label
+                                                val amountPrefill = preFlight.amountText.trim().takeIf { flow.hasAmountInput && it.isNotEmpty() }
+                                                val proceed: () -> Unit = {
+                                                    runWithCallPermission {
+                                                        viewModel.dismissPreFlight()
+                                                        launchCatalogFlow(flow, entry, vars, subId, simLabel, amountPrefill)
+                                                    }
+                                                }
+                                                val afterAutomationGuard: () -> Unit = {
+                                                    if (automationEnabled) {
+                                                        proceed()
+                                                    } else {
+                                                        pendingAutomationOffDial = proceed
+                                                    }
+                                                }
+                                                checkSimMismatchThenRun(flow, selectedSim, afterAutomationGuard)
+                                            },
+                                            onBack = { viewModel.dismissPreFlight() },
+                                        )
+                                    }
                                 }
                             }
 
@@ -669,52 +722,6 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                     }
-                                }
-
-                                uiState.preFlight?.let { preFlight ->
-                                    PreFlightSheet(
-                                        state = preFlight,
-                                        availableSims = uiState.availableSims,
-                                        isRunning = runnerState.isRunning,
-                                        onEntryChange = { viewModel.updatePreFlightEntry(it) },
-                                        onAmountChange = { viewModel.updatePreFlightAmount(it) },
-                                        onVariableChange = { name, value ->
-                                            viewModel.updatePreFlightVariable(name, value)
-                                        },
-                                        onSimSelect = { viewModel.updatePreFlightSim(it) },
-                                        onPickContact = { fieldName ->
-                                            pendingContactField = fieldName
-                                            val intent = Intent(
-                                                Intent.ACTION_PICK,
-                                                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                                            )
-                                            contactPickerLauncher.launch(intent)
-                                        },
-                                        onConfirm = {
-                                            val flow = preFlight.flow
-                                            val entry = preFlight.entryCode.trim()
-                                            val vars = preFlight.resolvedVariables()
-                                            val selectedSim = preFlight.selectedSim
-                                            val subId = selectedSim?.subscriptionId
-                                            val simLabel = selectedSim?.label
-                                            val amountPrefill = preFlight.amountText.trim().takeIf { flow.hasAmountInput && it.isNotEmpty() }
-                                            viewModel.dismissPreFlight()
-                                            val proceed: () -> Unit = {
-                                                runWithCallPermission {
-                                                    launchCatalogFlow(flow, entry, vars, subId, simLabel, amountPrefill)
-                                                }
-                                            }
-                                            val afterAutomationGuard: () -> Unit = {
-                                                if (automationEnabled) {
-                                                    proceed()
-                                                } else {
-                                                    pendingAutomationOffDial = proceed
-                                                }
-                                            }
-                                            checkSimMismatchThenRun(flow, selectedSim, afterAutomationGuard)
-                                        },
-                                        onDismiss = { viewModel.dismissPreFlight() },
-                                    )
                                 }
                             }
                         }

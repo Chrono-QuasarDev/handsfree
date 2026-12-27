@@ -296,4 +296,40 @@ class HandsfreeStateTest {
         vm.openPreFlight(telecelFlow, emptyMap())
         assertEquals("1 day", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
     }
+
+    @Test
+    fun dynamicTelecelBundleTiersFollowAmountAndPreserveNoExpiry() {
+        val bundleField = telecelFlow.variables.first { it.name == "bundle_validity" }
+
+        assertEquals(listOf("1 day", "No expiry"), bundleField.resolvedChoices(0.1).map { it.first })
+        assertEquals(listOf("1 day", "No expiry"), bundleField.resolvedChoices(4.99).map { it.first })
+        assertEquals(listOf("7 days", "No expiry"), bundleField.resolvedChoices(5.0).map { it.first })
+        assertEquals(listOf("7 days", "No expiry"), bundleField.resolvedChoices(19.99).map { it.first })
+        assertEquals(listOf("30 days", "No expiry"), bundleField.resolvedChoices(20.0).map { it.first })
+        assertEquals(listOf("30 days", "No expiry"), bundleField.resolvedChoices(100.0).map { it.first })
+
+        val vm = HandsfreeViewModel()
+        vm.openPreFlight(telecelFlow, emptyMap())
+        assertEquals("1 day", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+
+        // Crossing 0-4 -> 5-19 -> 20+ auto-updates timed validity
+        vm.updatePreFlightAmount("10")
+        assertEquals("7 days", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+
+        vm.updatePreFlightAmount("100")
+        assertEquals("30 days", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+
+        // Selecting No expiry persists across every tier
+        vm.updatePreFlightVariable("bundle_validity", "No expiry")
+        vm.updatePreFlightAmount("2")
+        assertEquals("No expiry", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+        vm.updatePreFlightAmount("12")
+        assertEquals("No expiry", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+
+        // Run again with prefilled GHS 10 defaults directly to 7 days
+        vm.openPreFlight(telecelFlow, emptyMap(), prefillAmountText = "10")
+        assertEquals("7 days", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+        vm.openPreFlight(telecelFlow, emptyMap(), prefillAmountText = "100")
+        assertEquals("30 days", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+    }
 }

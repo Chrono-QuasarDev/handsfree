@@ -368,6 +368,17 @@ class FsmFlowEngineTest {
             FsmFlowEngine(flow, mapOf("bundle_validity" to "No expiry")).onScreen(ghs100Menu),
         )
 
+        val ghs10Menu = UssdScreen(
+            "com.android.phone",
+            "Select preferred bundle",
+            listOf(Option(1, "1.5 GB - 7 days"), Option(2, "1.1 GB - No expiry"), Option(0, "Back")),
+            InputField(false, null),
+        )
+        assertEquals(
+            FsmResult.TapOption("bundle", "1.5 GB - 7 days", 1),
+            FsmFlowEngine(flow, mapOf("bundle_validity" to "7 days")).onScreen(ghs10Menu),
+        )
+
         val wrongVar = FsmFlowEngine(flow, mapOf("bundle_validity" to "1 day")).onScreen(ghs100Menu)
         assertTrue(wrongVar is FsmResult.PausedForGuide && wrongVar.reason.contains("1 day"))
 
