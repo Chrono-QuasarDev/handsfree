@@ -278,9 +278,6 @@ fun FlowSetupScreen(
                             val raw = state.variableValues[field.name].orEmpty()
                             val options = field.resolvedChoices(parsedAmount)
                             if (options.isNotEmpty()) {
-                                val selectedValue = raw.takeIf { v -> options.any { it.first == v } }
-                                    ?: options.first().first
-                                val tierKey = options.joinToString("|") { it.first }
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
                                         text = field.label,
@@ -288,7 +285,7 @@ fun FlowSetupScreen(
                                         color = colors.textSecondary,
                                     )
                                     AnimatedContent(
-                                        targetState = tierKey,
+                                        targetState = options,
                                         transitionSpec = {
                                             if (reduceMotion) {
                                                 fadeIn(snap()) togetherWith fadeOut(snap())
@@ -297,10 +294,12 @@ fun FlowSetupScreen(
                                             }
                                         },
                                         label = "dynamic_bundle_tier",
-                                    ) {
+                                    ) { tierOptions ->
+                                        val tierSelected = raw.takeIf { v -> tierOptions.any { it.first == v } }
+                                            ?: tierOptions.first().first
                                         SegmentedControl(
-                                            options = options,
-                                            selected = selectedValue,
+                                            options = tierOptions,
+                                            selected = tierSelected,
                                             onSelect = { chosen -> onVariableChange(field.name, chosen) },
                                         )
                                     }
