@@ -89,4 +89,16 @@ class SimRoutingPolicyTest {
         )
         assertEquals(mtnSim, chosen)
     }
+
+    @Test
+    fun detectsCarrierMismatchWithoutFalsePositives() {
+        assertEquals(true, SimRoutingPolicy.isCarrierMismatch(telecelSim, "620-01"))
+        assertEquals(true, SimRoutingPolicy.isCarrierMismatch(legacyVodafoneSim, "620-01"))
+        assertEquals(false, SimRoutingPolicy.isCarrierMismatch(telecelSim, "620-02"))
+        assertEquals(false, SimRoutingPolicy.isCarrierMismatch(telecelSim, "all"))
+        assertEquals(false, SimRoutingPolicy.isCarrierMismatch(null, "620-01"))
+        val unknownSim = SimProfile(0, 9, "SIM 1", "Carrier", null)
+        assertEquals(false, SimRoutingPolicy.isCarrierMismatch(unknownSim, "620-01"))
+        assertEquals("Telecel", SimRoutingPolicy.carrierNameFor(SimRoutingPolicy.detectKnownCarrier(legacyVodafoneSim)))
+    }
 }

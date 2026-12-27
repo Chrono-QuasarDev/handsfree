@@ -385,7 +385,8 @@ private fun OutcomeStateView(session: ActiveFlowSession) {
         session.feeGhs?.let { add("Fee ${String.format(Locale.US, "%.2f", it)}") }
         session.txId?.let { add("Ref $it") }
     }
-    val message = session.receiptText?.takeIf { it.isNotBlank() } ?: session.summary
+    val rawReceipt = session.receiptText?.takeIf { it.isNotBlank() }
+    val friendlyReason = humanizeSessionSummary(session.summary, status, rawReceipt)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -448,6 +449,14 @@ private fun OutcomeStateView(session: ActiveFlowSession) {
                     textAlign = TextAlign.Center,
                 )
             }
+            if (rawReceipt != null && friendlyReason != null) {
+                Text(
+                    text = friendlyReason,
+                    style = HandsfreeTypography.Label,
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
 
         Surface(
@@ -456,13 +465,53 @@ private fun OutcomeStateView(session: ActiveFlowSession) {
             color = colors.card,
         ) {
             Text(
-                text = message,
+                text = rawReceipt ?: friendlyReason ?: session.summary,
                 style = HandsfreeTypography.Body,
                 color = colors.textPrimary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
             )
         }
+    }
+}
+
+private val OPTION_NOT_FOUND_REGEX = Regex("""Option not found for '[^']+' \(([^)]+)\)""", RegexOption.IGNORE_CASE)
+
+/**
+ * Translates internal runner halt reasons into plain English so developer jargon
+ * (NoRule, step_3, PinGate, DialRefused) never leaks into consumer UI.
+ */
+internal fun humanizeSessionSummary(
+    statusText: String,
+    status: HistoryStatus,
+    receiptText: String?,
+): String? {
+    val clean = statusText.removePrefix("Halted:").trim()
+    val optionMatch = OPTION_NOT_FOUND_REGEX.find(clean)
+    return when {
+        status == HistoryStatus.CONFIRMED -> null
+        status == HistoryStatus.STOPPED -> "You stopped this flow."
+        optionMatch != null -> {
+            val wanted = optionMatch.groupValues[1].trim()
+            "\"$wanted\" wasn't offered — finish on the prompt below."
+        }
+        clean.contains("Pick your bundle", ignoreCase = true) ->
+            "Choose your preferred bundle on the prompt below."
+        clean.contains("NoRule", ignoreCase = true) ||
+            clean.contains("Unrecognized screen", ignoreCase = true) ->
+            if (receiptText.isNullOrBlank()) "The network returned an unexpected reply."
+            else "The network didn't return the expected menu."
+        clean.contains("PinGate", ignoreCase = true) ->
+            "Enter your PIN directly on the carrier prompt."
+        clean.contains("Timeout", ignoreCase = true) ->
+            "Timed out waiting for the network."
+        clean.contains("DialRefused", ignoreCase = true) ->
+            "Couldn't dial. Check Phone permission."
+        status == HistoryStatus.FAILED ->
+            if (receiptText.isNullOrBlank()) "The network couldn't complete this request." else null
+        status == HistoryStatus.HALTED ->
+            clean.ifBlank { "Stopped before finishing. Check the prompt below." }
+        else -> null
     }
 }
 

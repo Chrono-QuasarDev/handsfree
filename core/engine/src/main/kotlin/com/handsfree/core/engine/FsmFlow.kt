@@ -57,6 +57,7 @@ sealed interface FsmAction {
         val nextState: String,
         val marksFinancialCommit: Boolean = false,
         val pageLabels: List<String> = DEFAULT_PAGE_LABELS,
+        val synonymVar: String? = null,
     ) : FsmAction
 
     @Serializable
@@ -165,6 +166,9 @@ object FsmFlowJson {
                 is FsmAction.SelectOption -> {
                     if (action.synonyms.isEmpty() || action.synonyms.all { it.isBlank() }) {
                         errors += ValidationError("$prefix.action.synonyms", "synonyms must not be empty")
+                    }
+                    if (action.synonymVar != null && action.synonymVar !in flow.variables) {
+                        errors += ValidationError("$prefix.action.synonymVar", "undeclared variable '${action.synonymVar}'")
                     }
                     if (action.nextState !in stateIdSet) {
                         errors += ValidationError("$prefix.action.nextState", "unknown nextState '${action.nextState}'")

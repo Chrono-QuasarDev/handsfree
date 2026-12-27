@@ -31,27 +31,45 @@ object SimRoutingPolicy {
         if (preferredSubId != null) {
             sims.firstOrNull { it.subscriptionId == preferredSubId }?.let { return it }
         }
-        sims.firstOrNull { it.mccMnc == targetMccMnc }?.let { return it }
-        val carrierKeyword = when (targetMccMnc) {
-            "620-01" -> "mtn"
-            "620-02" -> "telecel"
-            "620-03" -> "airtel"
-            else -> null
-        }
-        if (carrierKeyword != null) {
-            sims.firstOrNull {
-                it.carrierName.contains(carrierKeyword, ignoreCase = true) ||
-                    it.displayName.contains(carrierKeyword, ignoreCase = true)
-            }?.let { return it }
-            if (targetMccMnc == "620-02") {
-                sims.firstOrNull {
-                    it.carrierName.contains("vodafone", ignoreCase = true) ||
-                        it.displayName.contains("vodafone", ignoreCase = true)
-                }?.let { return it }
-            }
-        }
+        sims.firstOrNull { matchesCarrier(it, targetMccMnc) }?.let { return it }
         return sims.firstOrNull()
     }
+
+    fun matchesCarrier(sim: SimProfile, targetMccMnc: String): Boolean {
+        if (targetMccMnc == "all" || targetMccMnc.isBlank()) return true
+        if (sim.mccMnc == targetMccMnc) return true
+        return detectKnownCarrier(sim) == targetMccMnc
+    }
+
+    /**
+     * Returns true ONLY when we have positive evidence that [sim] belongs to a DIFFERENT
+     * Ghana carrier than [targetMccMnc]. Never false-positives on missing SIM metadata.
+     */
+    fun isCarrierMismatch(sim: SimProfile?, targetMccMnc: String): Boolean {
+        if (sim == null || targetMccMnc == "all" || targetMccMnc.isBlank()) return false
+        val detected = detectKnownCarrier(sim) ?: return false
+        return detected != targetMccMnc
+    }
+
+    fun detectKnownCarrier(sim: SimProfile): String? {
+        if (sim.mccMnc in KNOWN_GHANA_CODES) return sim.mccMnc
+        val combined = "${sim.carrierName} ${sim.displayName}".lowercase()
+        return when {
+            combined.contains("mtn") -> "620-01"
+            combined.contains("telecel") || combined.contains("vodafone") -> "620-02"
+            combined.contains("airtel") || combined.contains("tigo") -> "620-03"
+            else -> null
+        }
+    }
+
+    fun carrierNameFor(mccMnc: String?): String = when (mccMnc) {
+        "620-01" -> "MTN"
+        "620-02" -> "Telecel"
+        "620-03" -> "AT"
+        else -> "this SIM"
+    }
+
+    private val KNOWN_GHANA_CODES = setOf("620-01", "620-02", "620-03")
 }
 
 /**

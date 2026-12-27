@@ -202,7 +202,12 @@ class HandsfreeViewModel(
                     val isPhoneLike = field.name.contains("phone", ignoreCase = true) ||
                         field.name.contains("recipient", ignoreCase = true) ||
                         field.name.contains("number", ignoreCase = true)
-                    put(field.name, if (isPhoneLike && !initialPhone.isNullOrBlank()) initialPhone else "")
+                    val initial = when {
+                        field.choices.isNotEmpty() -> field.choices.first().first
+                        isPhoneLike && !initialPhone.isNullOrBlank() -> initialPhone
+                        else -> ""
+                    }
+                    put(field.name, initial)
                 }
             }
         }

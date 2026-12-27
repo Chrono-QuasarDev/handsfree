@@ -184,12 +184,13 @@ object FlowCoordinator {
                 val haltReason = runner.lastHaltReason
                 val doneText = runner.completionSummary?.let { "Done — $it" }
                     ?: "Done — ${runner.flowId} completed"
+                val screenText = screen.title.ifBlank { screen.rawText }.takeIf { it.isNotBlank() }
                 _state.value = FlowUiState(
                     isRunning = false,
                     statusText = if (haltReason == null) doneText else "Halted: $haltReason",
                     logLines = runner.sessionLog.entries.map { it.formatLine() },
-                    lastResultText = if (haltReason == null) screen.title.ifBlank { screen.rawText } else null,
-                    lastResultTimestampMs = if (haltReason == null) nowMs else null,
+                    lastResultText = screenText,
+                    lastResultTimestampMs = nowMs,
                 )
                 val target = if (
                     haltReason == null &&
@@ -219,10 +220,13 @@ object FlowCoordinator {
         runner.recordExternalHalt(reason, screen.screenClass, nowMs)
         UssdExecutorService.activeRunner = null
         lastScreen = null
+        val screenText = screen.title.ifBlank { screen.rawText }.takeIf { it.isNotBlank() }
         _state.value = FlowUiState(
             isRunning = false,
             statusText = "Halted: $reason",
             logLines = runner.sessionLog.entries.map { it.formatLine() },
+            lastResultText = screenText,
+            lastResultTimestampMs = nowMs,
         )
     }
 

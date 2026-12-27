@@ -19,6 +19,7 @@ data class CatalogVariableField(
     val max: Double? = null,
     val pattern: String? = null,
     val required: Boolean = true,
+    val choices: List<Pair<String, String>> = emptyList(),
 )
 
 data class CatalogFlow(
@@ -97,8 +98,8 @@ object FlowCatalog {
             networkName = "Telecel",
             mccMnc = "620-02",
             defaultEntry = "*700#",
-            description = "1-day bundle via Airtime",
-            stepsPreview = listOf("Buy Data", "Flexi", "Amount", "1 day", "Airtime", "Receipt"),
+            description = "Buy Flexi bundle via Airtime",
+            stepsPreview = listOf("Buy Data", "Flexi", "Amount", "Bundle", "Airtime", "Receipt"),
             kind = FlowKind.TELECEL_FLEXI_FSM,
             hasAmountInput = true,
             minAmount = 0.02,
@@ -112,7 +113,19 @@ object FlowCatalog {
                     min = 0.02,
                     max = 999.99,
                     required = true,
-                )
+                ),
+                CatalogVariableField(
+                    name = "bundle_validity",
+                    label = "Bundle",
+                    type = "choice",
+                    required = false,
+                    choices = listOf(
+                        "manual" to "Pick",
+                        "1 day" to "1 day",
+                        "30 days" to "30 days",
+                        "No expiry" to "No expiry",
+                    ),
+                ),
             ),
         ),
         CatalogFlow(

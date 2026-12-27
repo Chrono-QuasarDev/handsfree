@@ -270,7 +270,10 @@ fun HistoryScreen(
                                                 color = colors.brandPrimary,
                                             )
                                         }
-                                        val detailText = entry.receiptText?.takeIf { it.isNotBlank() } ?: entry.summary
+                                        val rawDetail = entry.receiptText?.takeIf { it.isNotBlank() }
+                                        val detailText = rawDetail
+                                            ?: humanizeSessionSummary(entry.summary, entry.status, null)
+                                            ?: entry.summary
                                         Surface(
                                             shape = RoundedCornerShape(14.dp),
                                             color = colors.canvas,

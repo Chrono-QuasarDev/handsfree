@@ -197,10 +197,57 @@ fun PreFlightSheet(
                 )
             }
 
+            val mismatchedSim = state.selectedSim?.takeIf {
+                com.handsfree.telecom.SimRoutingPolicy.isCarrierMismatch(it, flow.mccMnc)
+            }
+            if (mismatchedSim != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = HandsfreeTheme.shapes.input,
+                    color = colors.errorContainer,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = colors.error,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "This flow is for ${flow.networkName}, not ${com.handsfree.telecom.SimRoutingPolicy.carrierNameFor(com.handsfree.telecom.SimRoutingPolicy.detectKnownCarrier(mismatchedSim))}.",
+                            style = HandsfreeTypography.Label,
+                            color = colors.error,
+                        )
+                    }
+                }
+            }
+
             flow.variables
                 .filterNot { PreFlightState.isAmountField(it.name, it.type) }
                 .forEach { field ->
                     val raw = state.variableValues[field.name].orEmpty()
+                    if (field.choices.isNotEmpty()) {
+                        val selectedValue = raw.ifBlank { field.choices.first().first }
+                        androidx.compose.foundation.layout.Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = field.label,
+                                style = HandsfreeTypography.Label,
+                                color = colors.textSecondary,
+                            )
+                            SegmentedControl(
+                                options = field.choices,
+                                selected = selectedValue,
+                                onSelect = { chosen -> onVariableChange(field.name, chosen) },
+                            )
+                        }
+                        return@forEach
+                    }
                     val isPhoneLike = field.name.contains("phone", ignoreCase = true) ||
                         field.name.contains("recipient", ignoreCase = true) ||
                         field.name.contains("number", ignoreCase = true) ||

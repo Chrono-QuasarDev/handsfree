@@ -153,6 +153,7 @@ class MainActivity : ComponentActivity() {
             var showDisclosureReview by remember { mutableStateOf(false) }
             var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
             var pendingAutomationOffDial by remember { mutableStateOf<(() -> Unit)?>(null) }
+            var pendingCarrierMismatch by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
             var pendingContactField by remember { mutableStateOf<String?>(null) }
 
             val darkTheme = when (userPrefs.themeMode) {
@@ -353,6 +354,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            fun checkSimMismatchThenRun(
+                flow: CatalogFlow,
+                selectedSim: com.handsfree.telecom.SimProfile?,
+                proceed: () -> Unit,
+            ) {
+                if (selectedSim != null && SimRoutingPolicy.isCarrierMismatch(selectedSim, flow.mccMnc)) {
+                    val simCarrier = SimRoutingPolicy.carrierNameFor(SimRoutingPolicy.detectKnownCarrier(selectedSim))
+                    val title = "Wrong SIM for ${flow.networkName}"
+                    val message = "${selectedSim.label} is $simCarrier. ${flow.networkName} codes won't work on it."
+                    pendingCarrierMismatch = Triple(title, message, proceed)
+                } else {
+                    proceed()
+                }
+            }
+
             fun triggerFlow(
                 flow: CatalogFlow,
                 prefillEntryCode: String? = null,
@@ -370,26 +386,30 @@ class MainActivity : ComponentActivity() {
                     return
                 }
                 val entry = prefillEntryCode?.takeIf { it.isNotBlank() } ?: flow.defaultEntry
-                val bestSim = if (overrideSimId != null) null else {
+                val chosenSim = if (overrideSimId != null) {
+                    uiState.availableSims.firstOrNull { it.subscriptionId == overrideSimId }
+                } else {
                     SimRoutingPolicy.chooseBestSim(
                         sims = uiState.availableSims,
                         targetMccMnc = flow.mccMnc,
                         preferredSubId = userPrefs.preferredSimByCarrier[flow.mccMnc],
                     )
                 }
-                val subId = overrideSimId ?: bestSim?.subscriptionId
-                val simLabel = overrideSimLabel ?: bestSim?.label
+                val subId = overrideSimId ?: chosenSim?.subscriptionId
+                val simLabel = overrideSimLabel ?: chosenSim?.label
                 val proceed: () -> Unit = {
                     runWithCallPermission {
                         launchCatalogFlow(flow, entry, emptyMap(), subId, simLabel, null)
                     }
                 }
-                // Direct 1-code dials work immediately even without automation enabled
-                if (flow.kind == FlowKind.DIRECT_DIAL || automationEnabled) {
-                    proceed()
-                } else {
-                    pendingAutomationOffDial = proceed
+                val afterAutomationGuard: () -> Unit = {
+                    if (flow.kind == FlowKind.DIRECT_DIAL || automationEnabled) {
+                        proceed()
+                    } else {
+                        pendingAutomationOffDial = proceed
+                    }
                 }
+                checkSimMismatchThenRun(flow, chosenSim, afterAutomationGuard)
             }
 
             LaunchedEffect(widgetAction, userPrefs.onboardingCompleted) {
@@ -674,8 +694,9 @@ class MainActivity : ComponentActivity() {
                                             val flow = preFlight.flow
                                             val entry = preFlight.entryCode.trim()
                                             val vars = preFlight.resolvedVariables()
-                                            val subId = preFlight.selectedSim?.subscriptionId
-                                            val simLabel = preFlight.selectedSim?.label
+                                            val selectedSim = preFlight.selectedSim
+                                            val subId = selectedSim?.subscriptionId
+                                            val simLabel = selectedSim?.label
                                             val amountPrefill = preFlight.amountText.trim().takeIf { flow.hasAmountInput && it.isNotEmpty() }
                                             viewModel.dismissPreFlight()
                                             val proceed: () -> Unit = {
@@ -683,11 +704,14 @@ class MainActivity : ComponentActivity() {
                                                     launchCatalogFlow(flow, entry, vars, subId, simLabel, amountPrefill)
                                                 }
                                             }
-                                            if (automationEnabled) {
-                                                proceed()
-                                            } else {
-                                                pendingAutomationOffDial = proceed
+                                            val afterAutomationGuard: () -> Unit = {
+                                                if (automationEnabled) {
+                                                    proceed()
+                                                } else {
+                                                    pendingAutomationOffDial = proceed
+                                                }
                                             }
+                                            checkSimMismatchThenRun(flow, selectedSim, afterAutomationGuard)
                                         },
                                         onDismiss = { viewModel.dismissPreFlight() },
                                     )
@@ -766,6 +790,32 @@ class MainActivity : ComponentActivity() {
                                     },
                                 ) {
                                     Text("Dial manually", color = colors.textSecondary, style = HandsfreeTypography.Title)
+                                }
+                            },
+                        )
+                    }
+
+                    pendingCarrierMismatch?.let { (title, message, proceedAnyway) ->
+                        AlertDialog(
+                            onDismissRequest = { pendingCarrierMismatch = null },
+                            containerColor = colors.card,
+                            titleContentColor = colors.textPrimary,
+                            textContentColor = colors.textSecondary,
+                            title = { Text(title, style = HandsfreeTypography.Headline) },
+                            text = { Text(text = message, style = HandsfreeTypography.Body) },
+                            confirmButton = {
+                                TextButton(onClick = { pendingCarrierMismatch = null }) {
+                                    Text("Cancel", color = colors.brandPrimary, style = HandsfreeTypography.Title)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = {
+                                        pendingCarrierMismatch = null
+                                        proceedAnyway()
+                                    },
+                                ) {
+                                    Text("Dial anyway", color = colors.textSecondary, style = HandsfreeTypography.Title)
                                 }
                             },
                         )
