@@ -97,7 +97,7 @@ fun SettingsScreen(
 
     val themeLabel = THEME_OPTIONS.firstOrNull { it.first == userPrefs.themeMode }?.second?.first ?: "Light"
 
-    OneUiCollapsingScaffold(
+    HandsfreeScrollPage(
         title = "Settings",
         contentSpacing = 20.dp,
         navigationIcon = {

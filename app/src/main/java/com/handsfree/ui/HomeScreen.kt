@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Apps
@@ -15,7 +14,6 @@ import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.handsfree.data.CatalogFlow
@@ -31,9 +29,9 @@ import com.handsfree.telecom.SimProfile
 import com.handsfree.telecom.SimRoutingPolicy
 
 /**
- * Calm consumer Home hub (3-tab shell) with Samsung One UI reachability header:
- * - Spacious centered title collapsing smoothly on scroll
- * - Settings gear pinned cleanly to the toolbar
+ * Calm consumer Home hub (3-tab shell):
+ * - Left-aligned title + Settings gear on the same top row, unified with the scrolling body
+ * - Pull down at the top to smoothly enlarge the title with rubber-band resistance
  * - Self-dismissing Automation banner visible ONLY when automation is off
  * - Primary grouped Services list scoped to active SIM(s)
  * - Latest run preview ONLY when history exists
@@ -55,7 +53,7 @@ fun HomeScreen(
         SimRoutingPolicy.isFlowVisibleForSims(availableSims, it.mccMnc)
     }
 
-    OneUiCollapsingScaffold(
+    HandsfreeScrollPage(
         title = "Handsfree",
         contentSpacing = 22.dp,
         actions = {

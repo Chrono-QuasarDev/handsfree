@@ -51,7 +51,7 @@ private val CARRIER_FILTER_OPTIONS = listOf<Pair<String?, String>>(
 
 /**
  * Dedicated library for USSD flows scoped to active SIM(s),
- * with Samsung One UI collapsing header and calm static grouped sections.
+ * with a unified left-aligned header and calm static grouped sections.
  */
 @Composable
 fun FlowsScreen(
@@ -83,7 +83,7 @@ fun FlowsScreen(
         filterOptions.any { it.first == code }
     }
 
-    OneUiCollapsingScaffold(
+    HandsfreeScrollPage(
         title = "Flows",
         contentSpacing = 20.dp,
     ) {

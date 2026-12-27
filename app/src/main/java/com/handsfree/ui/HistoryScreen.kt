@@ -108,7 +108,7 @@ fun HistoryScreen(
     }
     val effectiveFilter = carrierFilter?.takeIf { code -> filterOptions.any { it.first == code } }
 
-    OneUiCollapsingScaffold(
+    HandsfreeScrollPage(
         title = "History",
         contentSpacing = 20.dp,
         actions = if (history.isNotEmpty()) {
