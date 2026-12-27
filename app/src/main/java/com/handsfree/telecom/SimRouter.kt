@@ -42,6 +42,17 @@ object SimRoutingPolicy {
     }
 
     /**
+     * Returns false ONLY when [sims] is non-empty, every active SIM maps to a known Ghana
+     * carrier, and none of them match [targetMccMnc]. Returns true for "all" codes, empty SIM
+     * lists, or when any SIM has unknown carrier metadata (never falsely locks out valid users).
+     */
+    fun hasMatchingSim(sims: List<SimProfile>, targetMccMnc: String): Boolean {
+        if (targetMccMnc == "all" || targetMccMnc.isBlank() || sims.isEmpty()) return true
+        if (sims.any { matchesCarrier(it, targetMccMnc) }) return true
+        return sims.any { detectKnownCarrier(it) == null }
+    }
+
+    /**
      * Returns true ONLY when we have positive evidence that [sim] belongs to a DIFFERENT
      * Ghana carrier than [targetMccMnc]. Never false-positives on missing SIM metadata.
      */

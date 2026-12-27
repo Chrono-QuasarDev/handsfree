@@ -38,11 +38,14 @@ import com.handsfree.designsystem.components.StatusTone
 import com.handsfree.designsystem.theme.HandsfreeTheme
 import com.handsfree.designsystem.theme.HandsfreeTypography
 
+import com.handsfree.telecom.SimProfile
+import com.handsfree.telecom.SimRoutingPolicy
+
 /**
  * Calm consumer Home hub (3-tab shell):
  * - Quiet header with Settings gear button (no redundant Settings tab, no loud Ready pill when healthy)
  * - Self-dismissing Automation banner visible ONLY when automation is off (Seal pattern)
- * - Primary grouped Services list (1-tap launch for zero-input flows)
+ * - Primary grouped Services list (1-tap launch for zero-input flows, pre-checked against active SIMs)
  * - Latest run preview ONLY when history exists
  * - Post-E-Levy Fee Estimator with animated sliding carrier control
  */
@@ -50,6 +53,7 @@ import com.handsfree.designsystem.theme.HandsfreeTypography
 fun HomeScreen(
     automationEnabled: Boolean,
     isRunning: Boolean,
+    availableSims: List<SimProfile>,
     savedFlowsCount: Int,
     latestHistory: HistoryEntry?,
     onOpenSettings: () -> Unit,
@@ -61,6 +65,8 @@ fun HomeScreen(
     val haptics = LocalHapticFeedback.current
     val telecel = FlowCatalog.bundled[0]
     val mtn = FlowCatalog.bundled[1]
+    val hasTelecelSim = SimRoutingPolicy.hasMatchingSim(availableSims, telecel.mccMnc)
+    val hasMtnSim = SimRoutingPolicy.hasMatchingSim(availableSims, mtn.mccMnc)
     val totalFlows = FlowCatalog.allBuiltIn.size + savedFlowsCount
 
     Column(
@@ -118,8 +124,10 @@ fun HomeScreen(
                 subtitle = "${telecel.description} · ${telecel.defaultEntry}",
                 icon = Icons.Rounded.Bolt,
                 iconTint = colors.carrierTelecel,
-                enabled = !isRunning,
+                enabled = !isRunning && hasTelecelSim,
                 showDivider = true,
+                showChevron = hasTelecelSim,
+                trailingValue = if (hasTelecelSim) null else "No ${telecel.networkName} SIM",
                 onClick = {
                     haptics.tick()
                     onLaunchFlow(telecel)
@@ -130,8 +138,10 @@ fun HomeScreen(
                 subtitle = "${mtn.description} · ${mtn.defaultEntry}",
                 icon = Icons.Rounded.DataUsage,
                 iconTint = colors.carrierMtn,
-                enabled = !isRunning,
+                enabled = !isRunning && hasMtnSim,
                 showDivider = true,
+                showChevron = hasMtnSim,
+                trailingValue = if (hasMtnSim) null else "No ${mtn.networkName} SIM",
                 onClick = {
                     haptics.tick()
                     onLaunchFlow(mtn)

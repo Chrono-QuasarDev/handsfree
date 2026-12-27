@@ -101,4 +101,23 @@ class SimRoutingPolicyTest {
         assertEquals(false, SimRoutingPolicy.isCarrierMismatch(unknownSim, "620-01"))
         assertEquals("Telecel", SimRoutingPolicy.carrierNameFor(SimRoutingPolicy.detectKnownCarrier(legacyVodafoneSim)))
     }
+
+    @Test
+    fun hasMatchingSimChecksBeforeTapWithoutFalseLockouts() {
+        // Telecel-only phone: MTN and AT blocked, Telecel and universal codes allowed
+        assertEquals(true, SimRoutingPolicy.hasMatchingSim(listOf(telecelSim), "620-02"))
+        assertEquals(true, SimRoutingPolicy.hasMatchingSim(listOf(telecelSim), "all"))
+        assertEquals(false, SimRoutingPolicy.hasMatchingSim(listOf(telecelSim), "620-01"))
+        assertEquals(false, SimRoutingPolicy.hasMatchingSim(listOf(telecelSim), "620-03"))
+
+        // Dual-SIM MTN + Telecel: both allowed, AT blocked
+        assertEquals(true, SimRoutingPolicy.hasMatchingSim(listOf(mtnSim, telecelSim), "620-01"))
+        assertEquals(true, SimRoutingPolicy.hasMatchingSim(listOf(mtnSim, telecelSim), "620-02"))
+        assertEquals(false, SimRoutingPolicy.hasMatchingSim(listOf(mtnSim, telecelSim), "620-03"))
+
+        // Missing or unknown SIM metadata: never lock out valid users
+        assertEquals(true, SimRoutingPolicy.hasMatchingSim(emptyList(), "620-01"))
+        val unknownSim = SimProfile(0, 9, "SIM 1", "Carrier", null)
+        assertEquals(true, SimRoutingPolicy.hasMatchingSim(listOf(telecelSim, unknownSim), "620-01"))
+    }
 }

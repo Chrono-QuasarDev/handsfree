@@ -54,6 +54,8 @@ import com.handsfree.data.HistoryEntry
 import com.handsfree.designsystem.components.StatusBadge
 import com.handsfree.designsystem.theme.HandsfreeTheme
 import com.handsfree.designsystem.theme.HandsfreeTypography
+import com.handsfree.telecom.SimProfile
+import com.handsfree.telecom.SimRoutingPolicy
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -75,6 +77,7 @@ private val HISTORY_FILTER_OPTIONS = listOf<Pair<String?, String>>(
 @Composable
 fun HistoryScreen(
     history: List<HistoryEntry>,
+    availableSims: List<SimProfile>,
     isRunning: Boolean,
     onRunAgain: (HistoryEntry) -> Unit,
     onExportCsv: () -> Unit,
@@ -305,8 +308,9 @@ fun HistoryScreen(
                                                 )
                                                 Text(" Remove", color = colors.error, style = HandsfreeTypography.Label)
                                             }
+                                            val hasSimForEntry = SimRoutingPolicy.hasMatchingSim(availableSims, entry.mccMnc)
                                             TextButton(
-                                                enabled = !isRunning,
+                                                enabled = !isRunning && hasSimForEntry,
                                                 onClick = {
                                                     haptics.tick()
                                                     onRunAgain(entry)
@@ -315,10 +319,14 @@ fun HistoryScreen(
                                                 Icon(
                                                     imageVector = Icons.Rounded.Replay,
                                                     contentDescription = null,
-                                                    tint = colors.brandPrimary,
+                                                    tint = if (hasSimForEntry && !isRunning) colors.brandPrimary else colors.textSecondary,
                                                     modifier = Modifier.size(16.dp),
                                                 )
-                                                Text(" Again", color = colors.brandPrimary, style = HandsfreeTypography.Label)
+                                                Text(
+                                                    text = if (hasSimForEntry) " Again" else " No ${FlowCatalog.shortCarrierLabel(entry.mccMnc)} SIM",
+                                                    color = if (hasSimForEntry && !isRunning) colors.brandPrimary else colors.textSecondary,
+                                                    style = HandsfreeTypography.Label,
+                                                )
                                             }
                                         }
                                     }

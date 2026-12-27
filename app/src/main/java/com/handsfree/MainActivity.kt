@@ -683,6 +683,7 @@ class MainActivity : ComponentActivity() {
                                             AppTab.HOME -> HomeScreen(
                                                 automationEnabled = automationEnabled,
                                                 isRunning = runnerState.isRunning,
+                                                availableSims = uiState.availableSims,
                                                 savedFlowsCount = uiState.savedFlows.size,
                                                 latestHistory = uiState.history.firstOrNull(),
                                                 onOpenSettings = { viewModel.openSettings() },
@@ -692,6 +693,7 @@ class MainActivity : ComponentActivity() {
                                             )
                                             AppTab.FLOWS -> FlowsScreen(
                                                 selectedFilterMccMnc = uiState.flowFilterMccMnc,
+                                                availableSims = uiState.availableSims,
                                                 savedFlows = uiState.savedFlows,
                                                 isRunning = runnerState.isRunning,
                                                 libraryMessage = uiState.flowLibraryMessage,
@@ -705,6 +707,7 @@ class MainActivity : ComponentActivity() {
                                             )
                                             AppTab.HISTORY -> HistoryScreen(
                                                 history = uiState.history,
+                                                availableSims = uiState.availableSims,
                                                 isRunning = runnerState.isRunning,
                                                 onRunAgain = { entry ->
                                                     val targetFlow = (FlowCatalog.allBuiltIn + uiState.savedFlows)
