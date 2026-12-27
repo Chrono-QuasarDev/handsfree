@@ -37,7 +37,22 @@ data class CatalogFlow(
     val noPinWarning: String? = null,
     val isUserSaved: Boolean = false,
     val variables: List<CatalogVariableField> = emptyList(),
-)
+) {
+    /**
+     * True when the user must enter values (amount, phone, text) before dialing.
+     * Zero-input flows launch straight into the dedicated running screen in one tap.
+     */
+    val requiresPreFlight: Boolean
+        get() = hasAmountInput || variables.isNotEmpty()
+
+    val hasPhoneInput: Boolean
+        get() = variables.any { field ->
+            field.name.contains("phone", ignoreCase = true) ||
+                field.name.contains("recipient", ignoreCase = true) ||
+                field.name.contains("number", ignoreCase = true) ||
+                field.type.equals("phone", ignoreCase = true)
+        }
+}
 
 enum class HistoryStatus {
     CONFIRMED,
