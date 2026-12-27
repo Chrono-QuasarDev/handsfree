@@ -48,7 +48,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.handsfree.designsystem.components.CarrierBadge
 import com.handsfree.designsystem.components.FlowStepStrip
 import com.handsfree.designsystem.components.HandsfreePrimaryButton
 import com.handsfree.designsystem.components.IncognitoInput
@@ -162,16 +161,8 @@ fun FlowSetupScreen(
                 }
             }
 
-            // Carrier status / safety note
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CarrierBadge(flow.networkName, flow.mccMnc)
-                if (flow.noPinWarning == null) {
-                    PinShieldPill(text = "PIN stays yours")
-                }
+            if (flow.noPinWarning == null) {
+                PinShieldPill(text = "PIN stays yours")
             }
 
             flow.noPinWarning?.let { warning ->

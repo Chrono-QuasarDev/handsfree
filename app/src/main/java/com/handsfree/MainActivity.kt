@@ -266,7 +266,11 @@ class MainActivity : ComponentActivity() {
                     action()
                 } else {
                     pendingAction = action
-                    showCallRationale = true
+                    if (shouldShowRequestPermissionRationale(Manifest.permission.CALL_PHONE)) {
+                        showCallRationale = true
+                    } else {
+                        callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+                    }
                 }
             }
 
@@ -734,6 +738,7 @@ class MainActivity : ComponentActivity() {
                                 pendingAction = null
                             },
                             containerColor = colors.card,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
                             titleContentColor = colors.textPrimary,
                             textContentColor = colors.textSecondary,
                             title = { Text("Phone permission", style = HandsfreeTypography.Headline) },
@@ -770,6 +775,7 @@ class MainActivity : ComponentActivity() {
                         AlertDialog(
                             onDismissRequest = { pendingAutomationOffDial = null },
                             containerColor = colors.card,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
                             titleContentColor = colors.textPrimary,
                             textContentColor = colors.textSecondary,
                             title = { Text("Automation is off", style = HandsfreeTypography.Headline) },
@@ -806,6 +812,7 @@ class MainActivity : ComponentActivity() {
                         AlertDialog(
                             onDismissRequest = { pendingCarrierMismatch = null },
                             containerColor = colors.card,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
                             titleContentColor = colors.textPrimary,
                             textContentColor = colors.textSecondary,
                             title = { Text(title, style = HandsfreeTypography.Headline) },
