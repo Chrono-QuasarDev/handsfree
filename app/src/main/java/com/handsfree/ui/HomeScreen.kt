@@ -6,15 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Apps
@@ -22,9 +14,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -36,14 +26,14 @@ import com.handsfree.data.RelativeTimeFormatter
 import com.handsfree.designsystem.components.StatusBadge
 import com.handsfree.designsystem.components.StatusTone
 import com.handsfree.designsystem.theme.HandsfreeTheme
-import com.handsfree.designsystem.theme.HandsfreeTypography
 
 import com.handsfree.telecom.SimProfile
 import com.handsfree.telecom.SimRoutingPolicy
 
 /**
- * Calm consumer Home hub (3-tab shell):
- * - Quiet header with Settings gear button
+ * Calm consumer Home hub (3-tab shell) with Samsung One UI reachability header:
+ * - Spacious centered title collapsing smoothly on scroll
+ * - Settings gear pinned cleanly to the toolbar
  * - Self-dismissing Automation banner visible ONLY when automation is off
  * - Primary grouped Services list scoped to active SIM(s)
  * - Latest run preview ONLY when history exists
@@ -65,25 +55,10 @@ fun HomeScreen(
         SimRoutingPolicy.isFlowVisibleForSims(availableSims, it.mccMnc)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = HandsfreeTheme.spacing.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
-    ) {
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "Handsfree",
-                style = HandsfreeTypography.Display,
-                color = colors.textPrimary,
-            )
+    OneUiCollapsingScaffold(
+        title = "Handsfree",
+        contentSpacing = 22.dp,
+        actions = {
             CircularIconButton(
                 icon = Icons.Rounded.Settings,
                 contentDescription = "Settings",
@@ -92,8 +67,8 @@ fun HomeScreen(
                     onOpenSettings()
                 },
             )
-        }
-
+        },
+    ) {
         // Self-disappearing setup prompt (shows ONLY when automation is off)
         AnimatedVisibility(
             visible = !automationEnabled,
@@ -157,8 +132,6 @@ fun HomeScreen(
                 )
             }
         }
-
-        Spacer(modifier = Modifier.height(20.dp))
     }
 }
 

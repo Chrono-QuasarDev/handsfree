@@ -10,14 +10,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Bolt
@@ -56,7 +51,7 @@ private val CARRIER_FILTER_OPTIONS = listOf<Pair<String?, String>>(
 
 /**
  * Dedicated library for USSD flows scoped to active SIM(s),
- * with collapsible grouped sections that stay calm as the library grows.
+ * with Samsung One UI collapsing header and calm static grouped sections.
  */
 @Composable
 fun FlowsScreen(
@@ -73,8 +68,6 @@ fun FlowsScreen(
     val colors = HandsfreeTheme.colors
     val haptics = LocalHapticFeedback.current
     var pendingDeleteFlow by remember { mutableStateOf<CatalogFlow?>(null) }
-    var servicesExpanded by remember { mutableStateOf(true) }
-    var directExpanded by remember { mutableStateOf(true) }
 
     val allowedCarriers = remember(availableSims) {
         SimRoutingPolicy.accessibleCarriers(availableSims)
@@ -90,20 +83,10 @@ fun FlowsScreen(
         filterOptions.any { it.first == code }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = HandsfreeTheme.spacing.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+    OneUiCollapsingScaffold(
+        title = "Flows",
+        contentSpacing = 20.dp,
     ) {
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "Flows",
-            style = HandsfreeTypography.Display,
-            color = colors.textPrimary,
-        )
-
         AnimatedVisibility(
             visible = libraryMessage != null,
             enter = expandVertically(HandsfreeMotion.defaultSpring()) + fadeIn(),
@@ -161,12 +144,7 @@ fun FlowsScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 if (menuFlows.isNotEmpty()) {
-                    CollapsibleGroupedSection(
-                        title = "Services",
-                        count = menuFlows.size,
-                        expanded = servicesExpanded,
-                        onToggle = { servicesExpanded = !servicesExpanded },
-                    ) {
+                    GroupedSection(title = "Services") {
                         menuFlows.forEachIndexed { index, flow ->
                             val icon = when (flow.mccMnc) {
                                 "620-02" -> Icons.Rounded.Bolt
@@ -207,12 +185,7 @@ fun FlowsScreen(
                 }
 
                 if (directFlows.isNotEmpty()) {
-                    CollapsibleGroupedSection(
-                        title = "Balance & Numbers",
-                        count = directFlows.size,
-                        expanded = directExpanded,
-                        onToggle = { directExpanded = !directExpanded },
-                    ) {
+                    GroupedSection(title = "Balance & Numbers") {
                         directFlows.forEachIndexed { index, flow ->
                             val icon = if (flow.id.contains("balance") || flow.id.contains("data")) {
                                 Icons.Rounded.AccountBalanceWallet
@@ -238,8 +211,6 @@ fun FlowsScreen(
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(20.dp))
     }
 
     pendingDeleteFlow?.let { flow ->

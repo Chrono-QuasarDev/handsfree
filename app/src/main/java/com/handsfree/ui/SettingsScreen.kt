@@ -97,20 +97,10 @@ fun SettingsScreen(
 
     val themeLabel = THEME_OPTIONS.firstOrNull { it.first == userPrefs.themeMode }?.second?.first ?: "Light"
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = HandsfreeTheme.spacing.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+    OneUiCollapsingScaffold(
+        title = "Settings",
+        contentSpacing = 20.dp,
+        navigationIcon = {
             CircularIconButton(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = "Back",
@@ -119,12 +109,8 @@ fun SettingsScreen(
                     onBack()
                 },
             )
-            Text(
-                text = "Settings",
-                style = HandsfreeTypography.Display,
-                color = colors.textPrimary,
-            )
-        }
+        },
+    ) {
 
         // Self-disappearing setup banner (Seal pattern)
         AnimatedVisibility(
@@ -226,7 +212,6 @@ fun SettingsScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
     }
 
     activeSheet?.let { sheet ->

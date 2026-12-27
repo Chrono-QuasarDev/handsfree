@@ -108,25 +108,11 @@ fun HistoryScreen(
     }
     val effectiveFilter = carrierFilter?.takeIf { code -> filterOptions.any { it.first == code } }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = HandsfreeTheme.spacing.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "History",
-                style = HandsfreeTypography.Display,
-                color = colors.textPrimary,
-            )
-            if (history.isNotEmpty()) {
+    OneUiCollapsingScaffold(
+        title = "History",
+        contentSpacing = 20.dp,
+        actions = if (history.isNotEmpty()) {
+            {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CircularIconButton(
                         icon = Icons.Rounded.FileDownload,
@@ -147,7 +133,10 @@ fun HistoryScreen(
                     )
                 }
             }
-        }
+        } else {
+            null
+        },
+    ) {
 
         if (history.isNotEmpty() && filterOptions.size > 2) {
             SegmentedControl(
@@ -356,7 +345,6 @@ fun HistoryScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
     }
 
     if (showClearConfirm) {

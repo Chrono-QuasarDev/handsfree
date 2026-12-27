@@ -16,6 +16,7 @@ class FsmFlowRunner(
     private val engine: FsmFlowEngine,
     private val stabilityTracker: StabilityTracker = StabilityTracker(),
     override val sessionLog: SessionLog = SessionLog(),
+    private val isReadOnlyQuery: Boolean = false,
 ) : ActiveFlowRunner {
 
     private var terminalHalt: ExecutorStep.Halt? = null
@@ -52,8 +53,16 @@ class FsmFlowRunner(
             return ExecutorStep.NoOp
         }
 
-        if (screen.screenClass == ScreenClass.Error || screen.screenClass == ScreenClass.Unknown) {
+        if (isReadOnlyQuery && isWaitingPrompt(screen.rawText)) {
+            return ExecutorStep.NoOp
+        }
+
+        if (!isReadOnlyQuery && (screen.screenClass == ScreenClass.Error || screen.screenClass == ScreenClass.Unknown)) {
             return halt("Unrecognized screen — finish manually", screen.screenClass, nowMs)
+        }
+
+        if (isReadOnlyQuery && screen.rawText.isBlank()) {
+            return ExecutorStep.NoOp
         }
 
         return when (val result = engine.onScreen(screen.toUssdScreen())) {
@@ -125,5 +134,22 @@ class FsmFlowRunner(
         terminalHalt = halt
         sessionLog.record(nowMs, flowId, entryCode, screenClass, haltReason = reason)
         return halt
+    }
+
+    private fun isWaitingPrompt(rawText: String): Boolean {
+        val lower = rawText.lowercase()
+        val hasWaitingPhrase = lower.contains("please wait") ||
+            lower.contains("request is being processed") ||
+            lower.contains("processing your request") ||
+            lower.trim() == "processing..." ||
+            lower.trim() == "loading..."
+        if (!hasWaitingPhrase) return false
+        val hasResultValue = lower.contains("balance") ||
+            lower.contains("ghs") ||
+            lower.contains("ghc") ||
+            lower.contains("mb") ||
+            lower.contains("gb") ||
+            lower.contains("number is")
+        return !hasResultValue
     }
 }
