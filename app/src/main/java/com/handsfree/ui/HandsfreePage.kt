@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -63,6 +64,7 @@ fun HandsfreeScrollPage(
     title: String,
     modifier: Modifier = Modifier,
     contentSpacing: Dp = 20.dp,
+    actionsReservedWidth: Dp = 44.dp,
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -107,7 +109,20 @@ fun HandsfreeScrollPage(
     val pullRatio = (rubberPx / (maxPullPx * 0.5f)).coerceIn(0f, 1f)
     val titleScale = 1f + (0.16f * pullRatio)
     val titleShiftY = rubberPx * 0.58f
-    val edgeFadeAlpha = (scrollState.value / with(density) { 36.dp.toPx() }).coerceIn(0f, 1f)
+
+    // Staggered 3-frame handoff on scroll-up (never shows two overlapping titles):
+    // 0..34dp: large title gently fades & scales out as it scrolls away
+    // 32..60dp: compact inline title softly fades in beside pinned controls
+    val largeExitStartPx = with(density) { 4.dp.toPx() }
+    val largeExitEndPx = with(density) { 36.dp.toPx() }
+    val compactEnterStartPx = with(density) { 32.dp.toPx() }
+    val compactEnterEndPx = with(density) { 60.dp.toPx() }
+    val scrollPx = scrollState.value.toFloat()
+
+    val largeFadeOut = (1f - ((scrollPx - largeExitStartPx) / (largeExitEndPx - largeExitStartPx))).coerceIn(0f, 1f)
+    val compactFadeIn = ((scrollPx - compactEnterStartPx) / (compactEnterEndPx - compactEnterStartPx)).coerceIn(0f, 1f)
+    val edgeFadeAlpha = ((scrollPx - largeExitStartPx) / with(density) { 28.dp.toPx() }).coerceIn(0f, 1f)
+    val pinnedRowHeight = 56.dp
 
     BoxWithConstraints(
         modifier = modifier
@@ -132,6 +147,7 @@ fun HandsfreeScrollPage(
     ) {
         val viewportHeight = maxHeight
 
+        // Single continuous scrolling body — zero separate header container or hard divider
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -142,13 +158,18 @@ fun HandsfreeScrollPage(
         ) {
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Unified top row — left-aligned title on the same row as Back / Settings / Actions
+            // Large left-aligned title lives inside the scrolling body itself.
+            // Leading/trailing space reserves room for pinned navigationIcon / actions on row 1.
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(pinnedRowHeight),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                navigationIcon?.invoke()
+                if (navigationIcon != null) {
+                    Spacer(modifier = Modifier.width(44.dp))
+                }
                 Text(
                     text = title,
                     style = HandsfreeTypography.Display,
@@ -159,12 +180,16 @@ fun HandsfreeScrollPage(
                         .weight(1f)
                         .graphicsLayer {
                             transformOrigin = TransformOrigin(0f, 0f)
-                            scaleX = titleScale
-                            scaleY = titleScale
+                            val scrollScale = if (reduceMotion) 1f else 0.94f + 0.06f * largeFadeOut
+                            scaleX = titleScale * scrollScale
+                            scaleY = titleScale * scrollScale
                             translationY = titleShiftY
+                            alpha = largeFadeOut
                         },
                 )
-                actions?.invoke()
+                if (actions != null) {
+                    Spacer(modifier = Modifier.width(actionsReservedWidth))
+                }
             }
 
             // Body flows seamlessly right below the title and breathes down on overscroll
@@ -179,20 +204,52 @@ fun HandsfreeScrollPage(
             Spacer(modifier = Modifier.height(24.dp))
         }
 
-        // Soft scroll-edge canvas fade (only visible while content scrolls under the top edge)
+        // Soft scroll-edge canvas fade (only visible while content scrolls behind pinned controls)
         if (edgeFadeAlpha > 0.01f) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(18.dp)
+                    .height(pinnedRowHeight + 22.dp)
                     .align(Alignment.TopCenter)
                     .graphicsLayer { alpha = edgeFadeAlpha }
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(colors.canvas, Color.Transparent),
+                            colorStops = arrayOf(
+                                0f to colors.canvas,
+                                0.72f to colors.canvas.copy(alpha = 0.94f),
+                                1f to Color.Transparent,
+                            ),
                         ),
                     ),
             )
+        }
+
+        // Pinned top controls + staggered compact inline title (100% transparent at rest — one with the body)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp)
+                .height(pinnedRowHeight)
+                .padding(horizontal = screenPadding)
+                .align(Alignment.TopCenter),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            navigationIcon?.invoke()
+            Text(
+                text = title,
+                style = HandsfreeTypography.Headline,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer {
+                        alpha = compactFadeIn
+                        translationY = if (reduceMotion) 0f else (1f - compactFadeIn) * with(density) { 6.dp.toPx() }
+                    },
+            )
+            actions?.invoke()
         }
     }
 }

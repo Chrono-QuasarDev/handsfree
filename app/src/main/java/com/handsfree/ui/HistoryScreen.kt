@@ -111,6 +111,7 @@ fun HistoryScreen(
     HandsfreeScrollPage(
         title = "History",
         contentSpacing = 20.dp,
+        actionsReservedWidth = 96.dp,
         actions = if (history.isNotEmpty()) {
             {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

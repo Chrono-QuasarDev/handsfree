@@ -475,17 +475,19 @@ class MainActivity : ComponentActivity() {
                                 when {
                                     // Dedicated USSD instrument enters/exits vertically along the same axis
                                     targetState == RootDestination.SESSION ->
-                                        (slideInVertically(HandsfreeMotion.offsetSpring()) { it / 6 } + fadeIn()) togetherWith fadeOut()
+                                        (slideInVertically(HandsfreeMotion.offsetSpring()) { it / 8 } + fadeIn(HandsfreeMotion.floatSpring())) togetherWith
+                                            fadeOut(androidx.compose.animation.core.tween(140, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                                     initialState == RootDestination.SESSION ->
-                                        fadeIn() togetherWith (slideOutVertically(HandsfreeMotion.offsetSpring()) { it / 6 } + fadeOut())
+                                        fadeIn(androidx.compose.animation.core.tween(180)) togetherWith
+                                            (slideOutVertically(HandsfreeMotion.offsetSpring()) { it / 8 } + fadeOut(androidx.compose.animation.core.tween(140, easing = androidx.compose.animation.core.FastOutSlowInEasing)))
                                     // Pushed full-screen pages (Settings & Flow Setup) slide from trailing edge
                                     targetState == RootDestination.SETTINGS || targetState == RootDestination.SETUP ->
-                                        (slideInHorizontally(HandsfreeMotion.offsetSpring()) { it } + fadeIn()) togetherWith
-                                            (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { -it / 5 } + fadeOut())
+                                        (slideInHorizontally(HandsfreeMotion.offsetSpring()) { it / 2 } + fadeIn(HandsfreeMotion.floatSpring())) togetherWith
+                                            (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { -it / 6 } + fadeOut(androidx.compose.animation.core.tween(140, easing = androidx.compose.animation.core.FastOutSlowInEasing)))
                                     initialState == RootDestination.SETTINGS || initialState == RootDestination.SETUP ->
-                                        (slideInHorizontally(HandsfreeMotion.offsetSpring()) { -it / 5 } + fadeIn()) togetherWith
-                                            (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { it } + fadeOut())
-                                    else -> fadeIn() togetherWith fadeOut()
+                                        (slideInHorizontally(HandsfreeMotion.offsetSpring()) { -it / 6 } + fadeIn(androidx.compose.animation.core.tween(180))) togetherWith
+                                            (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { it / 2 } + fadeOut(androidx.compose.animation.core.tween(140, easing = androidx.compose.animation.core.FastOutSlowInEasing)))
+                                    else -> fadeIn(HandsfreeMotion.floatSpring()) togetherWith fadeOut(androidx.compose.animation.core.tween(140))
                                 }
                             }
                         },
@@ -676,11 +678,11 @@ class MainActivity : ComponentActivity() {
                                             } else {
                                                 val forward = targetState.ordinal >= initialState.ordinal
                                                 (slideInHorizontally(HandsfreeMotion.offsetSpring()) { w ->
-                                                    if (forward) w / 10 else -w / 10
-                                                } + fadeIn()) togetherWith
+                                                    if (forward) w / 16 else -w / 16
+                                                } + fadeIn(androidx.compose.animation.core.tween(180))) togetherWith
                                                     (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { w ->
-                                                        if (forward) -w / 10 else w / 10
-                                                    } + fadeOut())
+                                                        if (forward) -w / 16 else w / 16
+                                                    } + fadeOut(androidx.compose.animation.core.tween(110)))
                                             }
                                         },
                                         label = "tab_content",
