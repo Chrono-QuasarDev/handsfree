@@ -43,18 +43,16 @@ import com.handsfree.telecom.SimRoutingPolicy
 
 /**
  * Calm consumer Home hub (3-tab shell):
- * - Quiet header with Settings gear button (no redundant Settings tab, no loud Ready pill when healthy)
- * - Self-dismissing Automation banner visible ONLY when automation is off (Seal pattern)
- * - Primary grouped Services list (1-tap launch for zero-input flows, pre-checked against active SIMs)
+ * - Quiet header with Settings gear button
+ * - Self-dismissing Automation banner visible ONLY when automation is off
+ * - Primary grouped Services list scoped to active SIM(s)
  * - Latest run preview ONLY when history exists
- * - Post-E-Levy Fee Estimator with animated sliding carrier control
  */
 @Composable
 fun HomeScreen(
     automationEnabled: Boolean,
     isRunning: Boolean,
     availableSims: List<SimProfile>,
-    savedFlowsCount: Int,
     latestHistory: HistoryEntry?,
     onOpenSettings: () -> Unit,
     onFixAutomation: () -> Unit,
@@ -66,10 +64,6 @@ fun HomeScreen(
     val visibleServices = FlowCatalog.bundled.filter {
         SimRoutingPolicy.isFlowVisibleForSims(availableSims, it.mccMnc)
     }
-    val visibleBuiltInCount = FlowCatalog.allBuiltIn.count {
-        SimRoutingPolicy.isFlowVisibleForSims(availableSims, it.mccMnc)
-    }
-    val totalFlows = visibleBuiltInCount + savedFlowsCount
 
     Column(
         modifier = Modifier
@@ -120,37 +114,28 @@ fun HomeScreen(
             }
         }
 
-        GroupedSection(title = "Services") {
-            visibleServices.forEach { flow ->
-                val icon = when (flow.mccMnc) {
-                    "620-02" -> Icons.Rounded.Bolt
-                    "620-01" -> Icons.Rounded.DataUsage
-                    else -> Icons.Rounded.Apps
+        if (visibleServices.isNotEmpty()) {
+            GroupedSection(title = "Services") {
+                visibleServices.forEachIndexed { index, flow ->
+                    val icon = when (flow.mccMnc) {
+                        "620-02" -> Icons.Rounded.Bolt
+                        "620-01" -> Icons.Rounded.DataUsage
+                        else -> Icons.Rounded.Apps
+                    }
+                    GroupedNavRow(
+                        title = flow.title,
+                        subtitle = "${flow.description} · ${flow.defaultEntry}",
+                        icon = icon,
+                        iconTint = colors.carrierAccent(flow.mccMnc),
+                        enabled = !isRunning,
+                        showDivider = index < visibleServices.lastIndex,
+                        onClick = {
+                            haptics.tick()
+                            onLaunchFlow(flow)
+                        },
+                    )
                 }
-                GroupedNavRow(
-                    title = flow.title,
-                    subtitle = "${flow.description} · ${flow.defaultEntry}",
-                    icon = icon,
-                    iconTint = colors.carrierAccent(flow.mccMnc),
-                    enabled = !isRunning,
-                    showDivider = true,
-                    onClick = {
-                        haptics.tick()
-                        onLaunchFlow(flow)
-                    },
-                )
             }
-            GroupedNavRow(
-                title = "All flows",
-                subtitle = "$totalFlows built-in & saved",
-                icon = Icons.Rounded.Apps,
-                iconTint = colors.brandPrimary,
-                showDivider = false,
-                onClick = {
-                    haptics.tick()
-                    onNavigateTab(AppTab.FLOWS)
-                },
-            )
         }
 
         latestHistory?.let { entry ->
@@ -172,8 +157,6 @@ fun HomeScreen(
                 )
             }
         }
-
-        FeeEstimatorCard(availableSims = availableSims)
 
         Spacer(modifier = Modifier.height(20.dp))
     }

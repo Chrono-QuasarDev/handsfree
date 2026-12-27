@@ -25,7 +25,7 @@ enum class ThemeMode {
 data class UserPrefs(
     val onboardingCompleted: Boolean = false,
     val disclosureAccepted: Boolean = false,
-    val stepDelayMs: Long = 1_000L,
+    val stepDelayMs: Long = 0L,
     val highContrastMode: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val preferredSimByCarrier: Map<String, Int> = emptyMap(),
@@ -50,7 +50,7 @@ class AppPreferences(private val context: Context) {
         UserPrefs(
             onboardingCompleted = p[KEY_ONBOARDING_DONE] ?: false,
             disclosureAccepted = p[KEY_DISCLOSURE_ACCEPTED] ?: false,
-            stepDelayMs = p[KEY_STEP_DELAY_MS] ?: 1_000L,
+            stepDelayMs = p[KEY_STEP_DELAY_MS] ?: 0L,
             highContrastMode = p[KEY_HIGH_CONTRAST] ?: false,
             themeMode = theme,
             preferredSimByCarrier = simPrefs,

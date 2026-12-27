@@ -1,5 +1,12 @@
 package com.handsfree.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -25,10 +33,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -77,6 +87,84 @@ fun GroupedSection(
                 color = colors.textSecondary,
                 modifier = Modifier.padding(start = 16.dp, top = 6.dp, end = 16.dp),
             )
+        }
+    }
+}
+
+/**
+ * Collapsible tonal grouped container for growing flow libraries.
+ * Shows the section title, subtle item count, and a spring-rotated chevron.
+ */
+@Composable
+fun CollapsibleGroupedSection(
+    title: String,
+    count: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val colors = HandsfreeTheme.colors
+    val haptics = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 0f else -90f,
+        animationSpec = if (reduceMotion) snap() else HandsfreeMotion.floatSpring(),
+        label = "section_chevron_rotation",
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(role = Role.Button) {
+                    haptics.tick()
+                    onToggle()
+                }
+                .padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = HandsfreeTypography.Label.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.textSecondary,
+                )
+                Text(
+                    text = count.toString(),
+                    style = HandsfreeTypography.tabular(HandsfreeTypography.Caption),
+                    color = colors.textSecondary.copy(alpha = 0.72f),
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                tint = colors.textSecondary,
+                modifier = Modifier
+                    .size(18.dp)
+                    .rotate(chevronRotation),
+            )
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = if (reduceMotion) fadeIn(snap()) else expandVertically(HandsfreeMotion.defaultSpring()) + fadeIn(),
+            exit = if (reduceMotion) fadeOut(snap()) else shrinkVertically(HandsfreeMotion.defaultSpring()) + fadeOut(),
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                color = colors.card,
+                border = if (colors.isHighContrast) BorderStroke(1.5.dp, colors.cardBorder) else null,
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    content()
+                }
+            }
         }
     }
 }

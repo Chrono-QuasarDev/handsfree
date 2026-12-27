@@ -177,8 +177,8 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
 
-            LaunchedEffect(userPrefs.stepDelayMs) {
-                UssdExecutorService.stepDelayMs = userPrefs.stepDelayMs
+            LaunchedEffect(Unit) {
+                UssdExecutorService.stepDelayMs = 0L
             }
 
             LaunchedEffect(runnerState) {
@@ -233,20 +233,6 @@ class MainActivity : ComponentActivity() {
                     } else {
                         appPreferences.setPhonePermissionPrompted(true)
                         viewModel.updateAvailableSims(SimRouter.listActiveSims(this@MainActivity))
-                    }
-                }
-            }
-
-            val importFlowLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.OpenDocument(),
-            ) { uri ->
-                if (uri != null) {
-                    runCatching {
-                        contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    }.onSuccess { rawJson ->
-                        if (!rawJson.isNullOrBlank()) {
-                            viewModel.saveFlowFromJson(rawJson, source = "USER_IMPORTED")
-                        }
                     }
                 }
             }
@@ -463,7 +449,7 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {
                 HandsfreeTheme(
                     darkTheme = darkTheme,
-                    highContrast = userPrefs.highContrastMode,
+                    highContrast = false,
                 ) {
                     val colors = HandsfreeTheme.colors
                     val haptics = LocalHapticFeedback.current
@@ -615,15 +601,8 @@ class MainActivity : ComponentActivity() {
                                         availableSims = uiState.availableSims,
                                         onBack = { viewModel.closeSettings() },
                                         onOpenAutomation = { openAutomationConsistent() },
-                                        onStepDelayChange = { delayMs ->
-                                            UssdExecutorService.stepDelayMs = delayMs
-                                            scope.launch { appPreferences.setStepDelayMs(delayMs) }
-                                        },
                                         onThemeModeChange = { mode ->
                                             scope.launch { appPreferences.setThemeMode(mode) }
-                                        },
-                                        onHighContrastChange = { enabled ->
-                                            scope.launch { appPreferences.setHighContrastMode(enabled) }
                                         },
                                         onPreferredSimChange = { mccMnc, subId ->
                                             scope.launch { appPreferences.setPreferredSim(mccMnc, subId) }
@@ -712,9 +691,6 @@ class MainActivity : ComponentActivity() {
                                                 automationEnabled = automationEnabled,
                                                 isRunning = runnerState.isRunning,
                                                 availableSims = uiState.availableSims,
-                                                savedFlowsCount = uiState.savedFlows.count {
-                                                    SimRoutingPolicy.isFlowVisibleForSims(uiState.availableSims, it.mccMnc)
-                                                },
                                                 latestHistory = uiState.history.firstOrNull(),
                                                 onOpenSettings = { viewModel.openSettings() },
                                                 onFixAutomation = { openAutomationConsistent() },
@@ -729,9 +705,6 @@ class MainActivity : ComponentActivity() {
                                                 libraryMessage = uiState.flowLibraryMessage,
                                                 onSelectFilter = { viewModel.setFlowFilter(it) },
                                                 onLaunchFlow = { flow -> triggerFlow(flow) },
-                                                onImportFlowJson = {
-                                                    importFlowLauncher.launch(arrayOf("application/json", "*/*"))
-                                                },
                                                 onDeleteSavedFlow = { viewModel.deleteSavedFlow(it) },
                                                 onDismissLibraryMessage = { viewModel.clearFlowLibraryMessage() },
                                             )

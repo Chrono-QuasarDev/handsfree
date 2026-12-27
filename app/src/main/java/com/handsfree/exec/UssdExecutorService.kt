@@ -237,7 +237,7 @@ class UssdExecutorService : AccessibilityService() {
         private const val MAX_SESSION_WATCHDOG_MS = 90_000L
 
         @Volatile
-        var stepDelayMs: Long = 1_000L
+        var stepDelayMs: Long = 0L
 
         @Volatile
         var activeRunner: ActiveFlowRunner? = null

@@ -24,7 +24,6 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -56,8 +55,8 @@ private val CARRIER_FILTER_OPTIONS = listOf<Pair<String?, String>>(
 )
 
 /**
- * Dedicated library for ALL USSD flows — multi-step bundles, menus, balances, numbers, and saved flows.
- * Pre-checks active SIMs so flows for missing carriers are clearly disabled before tapping.
+ * Dedicated library for USSD flows scoped to active SIM(s),
+ * with collapsible grouped sections that stay calm as the library grows.
  */
 @Composable
 fun FlowsScreen(
@@ -68,13 +67,14 @@ fun FlowsScreen(
     libraryMessage: String?,
     onSelectFilter: (String?) -> Unit,
     onLaunchFlow: (CatalogFlow) -> Unit,
-    onImportFlowJson: () -> Unit,
     onDeleteSavedFlow: (String) -> Unit,
     onDismissLibraryMessage: () -> Unit,
 ) {
     val colors = HandsfreeTheme.colors
     val haptics = LocalHapticFeedback.current
     var pendingDeleteFlow by remember { mutableStateOf<CatalogFlow?>(null) }
+    var servicesExpanded by remember { mutableStateOf(true) }
+    var directExpanded by remember { mutableStateOf(true) }
 
     val allowedCarriers = remember(availableSims) {
         SimRoutingPolicy.accessibleCarriers(availableSims)
@@ -98,25 +98,11 @@ fun FlowsScreen(
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Flows",
-                style = HandsfreeTypography.Display,
-                color = colors.textPrimary,
-            )
-            CircularIconButton(
-                icon = Icons.Rounded.FileUpload,
-                contentDescription = "Import flow",
-                onClick = {
-                    haptics.tick()
-                    onImportFlowJson()
-                },
-            )
-        }
+        Text(
+            text = "Flows",
+            style = HandsfreeTypography.Display,
+            color = colors.textPrimary,
+        )
 
         AnimatedVisibility(
             visible = libraryMessage != null,
@@ -175,7 +161,12 @@ fun FlowsScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 if (menuFlows.isNotEmpty()) {
-                    GroupedSection(title = "Services") {
+                    CollapsibleGroupedSection(
+                        title = "Services",
+                        count = menuFlows.size,
+                        expanded = servicesExpanded,
+                        onToggle = { servicesExpanded = !servicesExpanded },
+                    ) {
                         menuFlows.forEachIndexed { index, flow ->
                             val icon = when (flow.mccMnc) {
                                 "620-02" -> Icons.Rounded.Bolt
@@ -216,7 +207,12 @@ fun FlowsScreen(
                 }
 
                 if (directFlows.isNotEmpty()) {
-                    GroupedSection(title = "Balance & Numbers") {
+                    CollapsibleGroupedSection(
+                        title = "Balance & Numbers",
+                        count = directFlows.size,
+                        expanded = directExpanded,
+                        onToggle = { directExpanded = !directExpanded },
+                    ) {
                         directFlows.forEachIndexed { index, flow ->
                             val icon = if (flow.id.contains("balance") || flow.id.contains("data")) {
                                 Icons.Rounded.AccountBalanceWallet
