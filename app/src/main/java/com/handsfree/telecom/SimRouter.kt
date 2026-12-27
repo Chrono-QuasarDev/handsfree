@@ -161,40 +161,42 @@ object SimRouter {
         emptyList()
     }
 
-    private fun readFallbackFromTelephony(context: Context): List<SimProfile> = try {
-        val tm = context.getSystemService(TelephonyManager::class.java) ?: return emptyList()
-        val modemCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            tm.activeModemCount
-        } else {
-            @Suppress("DEPRECATION")
-            tm.phoneCount
-        }.coerceAtLeast(1)
+    private fun readFallbackFromTelephony(context: Context): List<SimProfile> {
+        return try {
+            val tm = context.getSystemService(TelephonyManager::class.java) ?: return emptyList()
+            val modemCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                tm.activeModemCount
+            } else {
+                @Suppress("DEPRECATION")
+                tm.phoneCount
+            }.coerceAtLeast(1)
 
-        val simOps = tm.simOperator.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        val simNames = tm.simOperatorName.orEmpty().split(",").map { it.trim() }
-        val netOps = tm.networkOperator.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        val netNames = tm.networkOperatorName.orEmpty().split(",").map { it.trim() }
+            val simOps = tm.simOperator.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            val simNames = tm.simOperatorName.orEmpty().split(",").map { it.trim() }
+            val netOps = tm.networkOperator.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            val netNames = tm.networkOperatorName.orEmpty().split(",").map { it.trim() }
 
-        val ops = if (simOps.isNotEmpty()) simOps else netOps
-        val names = if (simOps.isNotEmpty()) simNames else netNames
-        // Never assume a dual-SIM phone only has 1 SIM when READ_PHONE_STATE is denied
-        // unless TelephonyManager explicitly reports at least one operator per modem slot.
-        if (ops.isEmpty() || (modemCount > 1 && ops.size < modemCount)) return emptyList()
+            val ops = if (simOps.isNotEmpty()) simOps else netOps
+            val names = if (simOps.isNotEmpty()) simNames else netNames
+            // Never assume a dual-SIM phone only has 1 SIM when READ_PHONE_STATE is denied
+            // unless TelephonyManager explicitly reports at least one operator per modem slot.
+            if (ops.isEmpty() || (modemCount > 1 && ops.size < modemCount)) return emptyList()
 
-        ops.mapIndexedNotNull { index, rawOp ->
-            val normalized = SimRoutingPolicy.normalizeGhanaMccMnc(rawOp)
-            val name = names.getOrNull(index).orEmpty()
-            val profile = SimProfile(
-                slotIndex = index,
-                subscriptionId = -(index + 1),
-                displayName = name,
-                carrierName = name,
-                mccMnc = normalized,
-            )
-            if (SimRoutingPolicy.detectKnownCarrier(profile) == null) null else profile
+            ops.mapIndexedNotNull { index, rawOp ->
+                val normalized = SimRoutingPolicy.normalizeGhanaMccMnc(rawOp)
+                val name = names.getOrNull(index).orEmpty()
+                val profile = SimProfile(
+                    slotIndex = index,
+                    subscriptionId = -(index + 1),
+                    displayName = name,
+                    carrierName = name,
+                    mccMnc = normalized,
+                )
+                if (SimRoutingPolicy.detectKnownCarrier(profile) == null) null else profile
+            }
+        } catch (_: SecurityException) {
+            emptyList()
         }
-    } catch (_: SecurityException) {
-        emptyList()
     }
 
     fun resolvePhoneAccountHandle(context: Context, subscriptionId: Int?): PhoneAccountHandle? {
