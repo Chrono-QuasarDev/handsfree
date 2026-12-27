@@ -152,7 +152,7 @@ fun HomeScreen(
 
         latestHistory?.let { entry ->
             val (label, tone) = entry.status.toBadge()
-            val relTime = RelativeTimeFormatter.format(entry.timestampMs)
+            val relTime = RelativeTimeFormatter.formatAge(entry.timestampMs)
             GroupedSection(title = "Last run") {
                 GroupedNavRow(
                     title = entry.flowTitle,
