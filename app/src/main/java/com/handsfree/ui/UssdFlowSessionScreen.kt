@@ -119,18 +119,11 @@ fun UssdFlowSessionScreen(
                     .clip(CircleShape)
                     .background(colors.carrierAccent(session.flow.mccMnc)),
             )
-            Column {
-                Text(
-                    text = session.flow.title,
-                    style = HandsfreeTypography.Headline,
-                    color = colors.textPrimary,
-                )
-                Text(
-                    text = session.entryCode,
-                    style = HandsfreeTypography.MonoCode,
-                    color = colors.textSecondary,
-                )
-            }
+            Text(
+                text = session.flow.title,
+                style = HandsfreeTypography.Headline,
+                color = colors.textPrimary,
+            )
         }
 
         // Centered visual state

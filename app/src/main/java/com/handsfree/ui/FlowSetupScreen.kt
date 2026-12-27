@@ -2,12 +2,9 @@ package com.handsfree.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -36,12 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,9 +49,9 @@ import com.handsfree.telecom.SimProfile
 import com.handsfree.telecom.SimRoutingPolicy
 
 /**
- * Full-screen pushed setup page for ALL USSD flows requiring user input
- * (replaces the modal PreFlightSheet dialog).
- * - Single top-left circular back arrow + BackHandler (no redundant Cancel button)
+ * Full-screen pushed setup page for flows requiring user input:
+ * - Single top-left circular back arrow + BackHandler
+ * - Zero exposed USSD codes or code-editing controls
  * - Grouped tonal inputs with dynamic amount-tiered choices (e.g., Telecel 0-4 / 5-19 / 20+)
  * - Sticky bottom Dial bar respecting both IME and navigation bar insets
  */
@@ -69,7 +60,6 @@ fun FlowSetupScreen(
     state: PreFlightState,
     availableSims: List<SimProfile>,
     isRunning: Boolean,
-    onEntryChange: (String) -> Unit,
     onAmountChange: (String) -> Unit,
     onVariableChange: (String, String) -> Unit,
     onSimSelect: (SimProfile?) -> Unit,
@@ -81,7 +71,6 @@ fun FlowSetupScreen(
     val haptics = LocalHapticFeedback.current
     val reduceMotion = LocalReduceMotion.current
     val flow = state.flow
-    var editingEntry by remember(flow.id) { mutableStateOf(false) }
 
     BackHandler(onBack = onBack)
 
@@ -106,7 +95,7 @@ fun FlowSetupScreen(
         ) {
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Single circular back arrow + title + entry code
+            // Single circular back arrow + title + carrier
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -137,26 +126,10 @@ fun FlowSetupScreen(
                                 .background(colors.carrierAccent(flow.mccMnc)),
                         )
                         Text(
-                            text = "${flow.networkName} · ${state.entryCode}",
-                            style = HandsfreeTypography.MonoCode,
+                            text = flow.networkName,
+                            style = HandsfreeTypography.Label,
                             color = colors.textSecondary,
                         )
-                    }
-                }
-                if (!editingEntry) {
-                    TextButton(
-                        onClick = {
-                            haptics.tick()
-                            editingEntry = true
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = null,
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Text(" Code", style = HandsfreeTypography.Caption, color = colors.textSecondary)
                     }
                 }
             }
@@ -202,20 +175,6 @@ fun FlowSetupScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    AnimatedVisibility(
-                        visible = editingEntry || !state.isEntryValid,
-                        enter = expandVertically(HandsfreeMotion.defaultSpring()) + fadeIn(),
-                        exit = shrinkVertically(HandsfreeMotion.defaultSpring()) + fadeOut(),
-                    ) {
-                        IncognitoInput(
-                            value = state.entryCode,
-                            onValueChange = onEntryChange,
-                            label = "USSD code",
-                            supportingText = if (state.isEntryValid) null else "Use format like *700#",
-                            isError = !state.isEntryValid,
-                            keyboardType = KeyboardType.Phone,
-                        )
-                    }
 
                     if (flow.hasAmountInput) {
                         val rangeLabel = if (flow.minAmount != null && flow.maxAmount != null) {

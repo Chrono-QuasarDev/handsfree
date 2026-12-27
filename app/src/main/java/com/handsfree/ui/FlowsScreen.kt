@@ -158,8 +158,8 @@ fun FlowsScreen(
                                 iconTint = colors.carrierAccent(flow.mccMnc),
                                 enabled = !isRunning,
                                 showDivider = index < menuFlows.lastIndex,
-                                showChevron = flow.requiresPreFlight,
-                                trailingValue = if (flow.requiresPreFlight) null else flow.defaultEntry,
+                                showChevron = true,
+                                trailingValue = null,
                                 onClick = {
                                     haptics.tick()
                                     onLaunchFlow(flow)
@@ -199,8 +199,8 @@ fun FlowsScreen(
                                 iconTint = colors.carrierAccent(flow.mccMnc),
                                 enabled = !isRunning,
                                 showDivider = index < directFlows.lastIndex,
-                                showChevron = false,
-                                trailingValue = flow.defaultEntry,
+                                showChevron = true,
+                                trailingValue = null,
                                 onClick = {
                                     haptics.tick()
                                     onLaunchFlow(flow)

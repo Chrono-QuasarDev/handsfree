@@ -99,7 +99,7 @@ fun HomeScreen(
                     }
                     GroupedNavRow(
                         title = flow.title,
-                        subtitle = "${flow.description} · ${flow.defaultEntry}",
+                        subtitle = flow.description,
                         icon = icon,
                         iconTint = colors.carrierAccent(flow.mccMnc),
                         enabled = !isRunning,

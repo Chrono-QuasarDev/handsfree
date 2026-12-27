@@ -550,7 +550,6 @@ class MainActivity : ComponentActivity() {
                                             state = preFlight,
                                             availableSims = uiState.availableSims,
                                             isRunning = runnerState.isRunning,
-                                            onEntryChange = { viewModel.updatePreFlightEntry(it) },
                                             onAmountChange = { viewModel.updatePreFlightAmount(it) },
                                             onVariableChange = { name, value ->
                                                 viewModel.updatePreFlightVariable(name, value)
