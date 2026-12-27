@@ -128,9 +128,6 @@ class FsmFlowEngine(
         }
 
         val chosenVar = action.synonymVar?.let { variables[it]?.trim() }?.takeIf { it.isNotEmpty() }
-        if (chosenVar != null && chosenVar.equals("manual", ignoreCase = true)) {
-            return pause("Pick your bundle on the prompt below.", screen.messageText, latch = true)
-        }
         val targetSynonyms = if (chosenVar != null) listOf(chosenVar) else action.synonyms
 
         val matched = matchBySynonyms(screen.options, targetSynonyms)

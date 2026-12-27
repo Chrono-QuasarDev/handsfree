@@ -272,7 +272,7 @@ class HandsfreeStateTest {
     }
 
     @Test
-    fun humanizesHaltReasonsAndDefaultsTelecelBundleToManualPick() {
+    fun humanizesHaltReasonsAndDefaultsTelecelBundleToOneDay() {
         val noRule = humanizeSessionSummary(
             "Halted: NoRule",
             HistoryStatus.FAILED,
@@ -288,16 +288,12 @@ class HandsfreeStateTest {
         assertEquals("\"1 day\" wasn't offered — finish on the prompt below.", missingOpt)
 
         assertEquals(
-            "Choose your preferred bundle on the prompt below.",
-            humanizeSessionSummary("Halted: Pick your bundle on the prompt below.", HistoryStatus.HALTED, "Select"),
-        )
-        assertEquals(
             "Enter your PIN directly on the carrier prompt.",
             humanizeSessionSummary("Halted: PinGate", HistoryStatus.HALTED, null),
         )
 
         val vm = HandsfreeViewModel()
         vm.openPreFlight(telecelFlow, emptyMap())
-        assertEquals("manual", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+        assertEquals("1 day", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
     }
 }

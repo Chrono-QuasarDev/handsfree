@@ -120,7 +120,6 @@ object FlowCatalog {
                     type = "choice",
                     required = false,
                     choices = listOf(
-                        "manual" to "Pick",
                         "1 day" to "1 day",
                         "30 days" to "30 days",
                         "No expiry" to "No expiry",

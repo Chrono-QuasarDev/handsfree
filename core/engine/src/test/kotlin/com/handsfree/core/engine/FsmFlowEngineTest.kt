@@ -329,7 +329,7 @@ class FsmFlowEngineTest {
     }
 
     @Test
-    fun `synonymVar selects 30 days or No expiry for GHS 100 Telecel menu and pauses cleanly on manual`() {
+    fun `synonymVar selects 30 days or No expiry for GHS 100 Telecel menu and halts if requested validity is absent`() {
         val flow = FsmFlow(
             id = "telecel-flexi-choice",
             networkMccMnc = "620-02",
@@ -367,8 +367,6 @@ class FsmFlowEngineTest {
             FsmResult.TapOption("bundle", "33.43 GB - No expiry", 2),
             FsmFlowEngine(flow, mapOf("bundle_validity" to "No expiry")).onScreen(ghs100Menu),
         )
-        val manual = FsmFlowEngine(flow, mapOf("bundle_validity" to "manual")).onScreen(ghs100Menu)
-        assertTrue(manual is FsmResult.PausedForGuide && manual.reason.contains("Pick your bundle"))
 
         val wrongVar = FsmFlowEngine(flow, mapOf("bundle_validity" to "1 day")).onScreen(ghs100Menu)
         assertTrue(wrongVar is FsmResult.PausedForGuide && wrongVar.reason.contains("1 day"))

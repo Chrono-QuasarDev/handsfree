@@ -495,8 +495,6 @@ internal fun humanizeSessionSummary(
             val wanted = optionMatch.groupValues[1].trim()
             "\"$wanted\" wasn't offered — finish on the prompt below."
         }
-        clean.contains("Pick your bundle", ignoreCase = true) ->
-            "Choose your preferred bundle on the prompt below."
         clean.contains("NoRule", ignoreCase = true) ||
             clean.contains("Unrecognized screen", ignoreCase = true) ->
             if (receiptText.isNullOrBlank()) "The network returned an unexpected reply."
