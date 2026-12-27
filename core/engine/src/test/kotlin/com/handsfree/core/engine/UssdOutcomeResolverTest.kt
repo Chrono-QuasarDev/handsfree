@@ -83,4 +83,19 @@ class UssdOutcomeResolverTest {
             UssdOutcomeResolver.resolve("Running *700#...", null).status,
         )
     }
+
+    @Test
+    fun classifiesHaltedWithCarrierErrorAsFailed() {
+        val result = UssdOutcomeResolver.resolve(
+            statusText = "Halted: NoRule",
+            receiptText = "Dear Customer, you request cannot be processed, please try again later E100",
+        )
+        assertEquals(UssdOutcomeStatus.FAILED, result.status)
+
+        val menuHalt = UssdOutcomeResolver.resolve(
+            statusText = "Halted: Option not found for 'step_3' (1 day)",
+            receiptText = "Select preferred bundle\n1. 39 GB - 30 days\n2. 33.43 GB - No expiry",
+        )
+        assertEquals(UssdOutcomeStatus.HALTED, menuHalt.status)
+    }
 }

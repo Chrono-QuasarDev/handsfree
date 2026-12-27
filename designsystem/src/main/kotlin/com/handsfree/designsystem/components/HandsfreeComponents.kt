@@ -337,6 +337,7 @@ fun IncognitoInput(
     supportingText: String? = null,
     isError: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
+    showLockIcon: Boolean = false,
 ) {
     val colors = HandsfreeTheme.colors
     OutlinedTextField(
@@ -347,14 +348,16 @@ fun IncognitoInput(
         supportingText = supportingText?.let { msg ->
             { Text(msg, style = HandsfreeTypography.Caption) }
         },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Rounded.Lock,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = colors.textSecondary,
-            )
-        },
+        leadingIcon = if (showLockIcon) {
+            {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = colors.textSecondary,
+                )
+            }
+        } else null,
         singleLine = true,
         isError = isError,
         shape = HandsfreeTheme.shapes.input,

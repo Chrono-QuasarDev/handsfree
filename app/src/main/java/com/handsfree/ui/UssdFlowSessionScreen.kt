@@ -385,7 +385,13 @@ private fun OutcomeStateView(session: ActiveFlowSession) {
         session.feeGhs?.let { add("Fee ${String.format(Locale.US, "%.2f", it)}") }
         session.txId?.let { add("Ref $it") }
     }
-    val message = session.receiptText?.takeIf { it.isNotBlank() } ?: session.summary
+    val rawReceipt = session.receiptText?.takeIf { it.isNotBlank() }
+    val hideDetails = isCancelledHalt(status, session.summary)
+    val friendlyReason = if (hideDetails) {
+        null
+    } else {
+        humanizeSessionSummary(session.summary, status, rawReceipt)
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -448,21 +454,87 @@ private fun OutcomeStateView(session: ActiveFlowSession) {
                     textAlign = TextAlign.Center,
                 )
             }
+            if (!hideDetails && rawReceipt != null && friendlyReason != null) {
+                Text(
+                    text = friendlyReason,
+                    style = HandsfreeTypography.Label,
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
 
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = colors.card,
-        ) {
-            Text(
-                text = message,
-                style = HandsfreeTypography.Body,
-                color = colors.textPrimary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-            )
+        if (!hideDetails) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = colors.card,
+            ) {
+                Text(
+                    text = rawReceipt ?: friendlyReason ?: session.summary,
+                    style = HandsfreeTypography.Body,
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                )
+            }
         }
+    }
+}
+
+private val OPTION_NOT_FOUND_REGEX = Regex("""Option not found for '[^']+' \(([^)]+)\)""", RegexOption.IGNORE_CASE)
+
+/**
+ * True when the user stopped the flow or dismissed the carrier USSD dialog mid-step
+ * (which causes reply/send node lookup to fail because the dialog is already gone).
+ */
+internal fun isCancelledHalt(
+    status: HistoryStatus,
+    statusText: String,
+): Boolean {
+    if (status == HistoryStatus.STOPPED) return true
+    if (status != HistoryStatus.HALTED) return false
+    val clean = statusText.removePrefix("Halted:").trim()
+    return clean.startsWith("Failed to set reply text", ignoreCase = true) ||
+        clean.startsWith("Failed to click Send", ignoreCase = true)
+}
+
+/**
+ * Translates internal runner halt reasons into plain English so developer jargon
+ * (NoRule, step_3, PinGate, DialRefused, input=null) never leaks into consumer UI.
+ */
+internal fun humanizeSessionSummary(
+    statusText: String,
+    status: HistoryStatus,
+    receiptText: String?,
+): String? {
+    val clean = statusText.removePrefix("Halted:").trim()
+    val optionMatch = OPTION_NOT_FOUND_REGEX.find(clean)
+    return when {
+        status == HistoryStatus.CONFIRMED -> null
+        status == HistoryStatus.STOPPED -> "You stopped this flow."
+        clean.startsWith("Failed to set reply text", ignoreCase = true) ||
+            clean.startsWith("Failed to click Send", ignoreCase = true) ->
+            "Stopped before finishing."
+        optionMatch != null -> {
+            val wanted = optionMatch.groupValues[1].trim()
+            "\"$wanted\" wasn't offered — finish on the prompt below."
+        }
+        clean.contains("NoRule", ignoreCase = true) ||
+            clean.contains("Unrecognized screen", ignoreCase = true) ->
+            if (receiptText.isNullOrBlank()) "The network returned an unexpected reply."
+            else "The network didn't return the expected menu."
+        clean.contains("PinGate", ignoreCase = true) ->
+            "Enter your PIN directly on the carrier prompt."
+        clean.contains("Timeout", ignoreCase = true) ->
+            "Timed out waiting for the network."
+        clean.contains("DialRefused", ignoreCase = true) ->
+            "Couldn't dial. Check Phone permission."
+        status == HistoryStatus.FAILED ->
+            if (receiptText.isNullOrBlank()) "The network couldn't complete this request." else null
+        status == HistoryStatus.HALTED ->
+            clean.ifBlank { "Stopped before finishing. Check the prompt below." }
+        else -> null
     }
 }
 

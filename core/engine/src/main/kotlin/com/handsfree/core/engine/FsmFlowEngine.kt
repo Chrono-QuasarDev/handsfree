@@ -127,7 +127,10 @@ class FsmFlowEngine(
             return pause("Refusing retry after financial step — check SMS", screen.messageText, latch = true)
         }
 
-        val matched = matchBySynonyms(screen.options, action.synonyms)
+        val chosenVar = action.synonymVar?.let { variables[it]?.trim() }?.takeIf { it.isNotEmpty() }
+        val targetSynonyms = if (chosenVar != null) listOf(chosenVar) else action.synonyms
+
+        val matched = matchBySynonyms(screen.options, targetSynonyms)
         if (matched != null) {
             if (action.marksFinancialCommit) {
                 financialCommitted = true
@@ -149,7 +152,7 @@ class FsmFlowEngine(
         }
 
         return pause(
-            "Option not found for '${state.id}' (${action.synonyms.joinToString("/")})",
+            "Option not found for '${state.id}' (${targetSynonyms.joinToString("/")})",
             screen.messageText,
             latch = false,
         )

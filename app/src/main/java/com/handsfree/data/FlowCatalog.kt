@@ -11,6 +11,18 @@ enum class FlowKind {
     CUSTOM_FSM,
 }
 
+data class ChoiceRange(
+    val minInclusive: Double? = null,
+    val maxExclusive: Double? = null,
+    val choices: List<Pair<String, String>>,
+) {
+    fun matches(amount: Double): Boolean {
+        val aboveMin = minInclusive == null || amount >= minInclusive
+        val belowMax = maxExclusive == null || amount < maxExclusive
+        return aboveMin && belowMax
+    }
+}
+
 data class CatalogVariableField(
     val name: String,
     val label: String,
@@ -19,7 +31,20 @@ data class CatalogVariableField(
     val max: Double? = null,
     val pattern: String? = null,
     val required: Boolean = true,
-)
+    val choices: List<Pair<String, String>> = emptyList(),
+    val choiceRanges: List<ChoiceRange> = emptyList(),
+) {
+    /**
+     * Resolves selectable options dynamically from the entered amount when [choiceRanges]
+     * is defined (e.g., Telecel Flexi Data 0–4 / 5–19 / 20+ tiers).
+     */
+    fun resolvedChoices(amount: Double?): List<Pair<String, String>> {
+        if (choiceRanges.isEmpty()) return choices
+        if (amount == null) return choiceRanges.first().choices
+        return choiceRanges.firstOrNull { it.matches(amount) }?.choices
+            ?: choiceRanges.last().choices
+    }
+}
 
 data class CatalogFlow(
     val id: String,
@@ -97,8 +122,8 @@ object FlowCatalog {
             networkName = "Telecel",
             mccMnc = "620-02",
             defaultEntry = "*700#",
-            description = "1-day bundle via Airtime",
-            stepsPreview = listOf("Buy Data", "Flexi", "Amount", "1 day", "Airtime", "Receipt"),
+            description = "Buy Flexi bundle via Airtime",
+            stepsPreview = listOf("Buy Data", "Flexi", "Amount", "Bundle", "Airtime", "Receipt"),
             kind = FlowKind.TELECEL_FLEXI_FSM,
             hasAmountInput = true,
             minAmount = 0.02,
@@ -112,7 +137,39 @@ object FlowCatalog {
                     min = 0.02,
                     max = 999.99,
                     required = true,
-                )
+                ),
+                CatalogVariableField(
+                    name = "bundle_validity",
+                    label = "Bundle",
+                    type = "choice",
+                    required = false,
+                    choiceRanges = listOf(
+                        ChoiceRange(
+                            minInclusive = null,
+                            maxExclusive = 5.0,
+                            choices = listOf(
+                                "1 day" to "1 day",
+                                "No expiry" to "No expiry",
+                            ),
+                        ),
+                        ChoiceRange(
+                            minInclusive = 5.0,
+                            maxExclusive = 20.0,
+                            choices = listOf(
+                                "7 days" to "7 days",
+                                "No expiry" to "No expiry",
+                            ),
+                        ),
+                        ChoiceRange(
+                            minInclusive = 20.0,
+                            maxExclusive = null,
+                            choices = listOf(
+                                "30 days" to "30 days",
+                                "No expiry" to "No expiry",
+                            ),
+                        ),
+                    ),
+                ),
             ),
         ),
         CatalogFlow(

@@ -13,6 +13,11 @@
       "min": 0.02,
       "max": 999.99,
       "required": true
+    },
+    "bundle_validity": {
+      "type": "choice",
+      "label": "Bundle",
+      "required": false
     }
   },
   "startState": "root",
@@ -63,6 +68,7 @@
         "synonyms": [
           "1 day"
         ],
+        "synonymVar": "bundle_validity",
         "nextState": "step_4"
       }
     },

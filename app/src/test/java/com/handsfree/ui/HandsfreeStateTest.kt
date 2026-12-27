@@ -270,4 +270,79 @@ class HandsfreeStateTest {
         assertEquals("SIM 1 · MTN", done.simLabel)
         assertEquals(123_456L, done.startedAtMs)
     }
+
+    @Test
+    fun humanizesHaltReasonsAndDefaultsTelecelBundleToOneDay() {
+        val noRule = humanizeSessionSummary(
+            "Halted: NoRule",
+            HistoryStatus.FAILED,
+            "Dear Customer, you request cannot be processed, please try again later E100",
+        )
+        assertEquals("The network didn't return the expected menu.", noRule)
+
+        val missingOpt = humanizeSessionSummary(
+            "Halted: Option not found for 'step_3' (1 day)",
+            HistoryStatus.HALTED,
+            "Select preferred bundle\n1. 39 GB - 30 days",
+        )
+        assertEquals("\"1 day\" wasn't offered — finish on the prompt below.", missingOpt)
+
+        assertEquals(
+            "Enter your PIN directly on the carrier prompt.",
+            humanizeSessionSummary("Halted: PinGate", HistoryStatus.HALTED, null),
+        )
+        assertEquals(true, isCancelledHalt(HistoryStatus.STOPPED, "Stopped by user"))
+        assertEquals(
+            true,
+            isCancelledHalt(HistoryStatus.HALTED, "Halted: Failed to set reply text (input=null)"),
+        )
+        assertEquals(
+            false,
+            isCancelledHalt(HistoryStatus.FAILED, "Halted: NoRule"),
+        )
+        assertEquals(
+            "Stopped before finishing.",
+            humanizeSessionSummary("Halted: Failed to set reply text (input=null)", HistoryStatus.HALTED, "1. Flexi"),
+        )
+
+        val vm = HandsfreeViewModel()
+        vm.openPreFlight(telecelFlow, emptyMap())
+        assertEquals("1 day", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+    }
+
+    @Test
+    fun dynamicTelecelBundleTiersFollowAmountAndPreserveNoExpiry() {
+        val bundleField = telecelFlow.variables.first { it.name == "bundle_validity" }
+
+        assertEquals(listOf("1 day", "No expiry"), bundleField.resolvedChoices(0.1).map { it.first })
+        assertEquals(listOf("1 day", "No expiry"), bundleField.resolvedChoices(4.99).map { it.first })
+        assertEquals(listOf("7 days", "No expiry"), bundleField.resolvedChoices(5.0).map { it.first })
+        assertEquals(listOf("7 days", "No expiry"), bundleField.resolvedChoices(19.99).map { it.first })
+        assertEquals(listOf("30 days", "No expiry"), bundleField.resolvedChoices(20.0).map { it.first })
+        assertEquals(listOf("30 days", "No expiry"), bundleField.resolvedChoices(100.0).map { it.first })
+
+        val vm = HandsfreeViewModel()
+        vm.openPreFlight(telecelFlow, emptyMap())
+        assertEquals("1 day", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+
+        // Crossing 0-4 -> 5-19 -> 20+ auto-updates timed validity
+        vm.updatePreFlightAmount("10")
+        assertEquals("7 days", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+
+        vm.updatePreFlightAmount("100")
+        assertEquals("30 days", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+
+        // Selecting No expiry persists across every tier
+        vm.updatePreFlightVariable("bundle_validity", "No expiry")
+        vm.updatePreFlightAmount("2")
+        assertEquals("No expiry", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+        vm.updatePreFlightAmount("12")
+        assertEquals("No expiry", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+
+        // Run again with prefilled GHS 10 defaults directly to 7 days
+        vm.openPreFlight(telecelFlow, emptyMap(), prefillAmountText = "10")
+        assertEquals("7 days", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+        vm.openPreFlight(telecelFlow, emptyMap(), prefillAmountText = "100")
+        assertEquals("30 days", vm.uiState.value.preFlight!!.variableValues["bundle_validity"])
+    }
 }

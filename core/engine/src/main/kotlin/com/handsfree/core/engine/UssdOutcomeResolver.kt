@@ -48,14 +48,19 @@ object UssdOutcomeResolver {
         "declined",
         "unsuccessful",
         "could not be processed",
+        "cannot be processed",
+        "can't be processed",
         "unable to process",
         "unable to complete",
         "not eligible",
+        "not supported",
         "invalid input",
         "invalid option",
         "connection problem",
         "mmi code",
         "service unavailable",
+        "service not available",
+        "system error",
         "try again later",
         "has been cancelled",
         "has been canceled",
@@ -102,7 +107,13 @@ object UssdOutcomeResolver {
         val status = when {
             statusText.contains("Stopped", ignoreCase = true) -> UssdOutcomeStatus.STOPPED
             statusText.startsWith("Halted", ignoreCase = true) ||
-                statusText.startsWith("Failed", ignoreCase = true) -> UssdOutcomeStatus.HALTED
+                statusText.startsWith("Failed", ignoreCase = true) -> {
+                if (text.isNotEmpty() && classifyReceiptText(text) == UssdOutcomeStatus.FAILED) {
+                    UssdOutcomeStatus.FAILED
+                } else {
+                    UssdOutcomeStatus.HALTED
+                }
+            }
             text.isNotEmpty() -> classifyReceiptText(text)
             statusText.startsWith("Done", ignoreCase = true) -> UssdOutcomeStatus.UNKNOWN
             else -> UssdOutcomeStatus.PENDING

@@ -66,9 +66,9 @@ private val SPEED_OPTIONS = listOf(
 )
 
 private val THEME_OPTIONS = listOf(
-    ThemeMode.SYSTEM to Pair("System", "Matches your phone"),
     ThemeMode.LIGHT to Pair("Light", "Bright daylight theme"),
     ThemeMode.DARK to Pair("Dark", "Easy on the eyes"),
+    ThemeMode.SYSTEM to Pair("System", "Matches your phone"),
 )
 
 private enum class SettingsSheet {
@@ -108,7 +108,7 @@ fun SettingsScreen(
     BackHandler(enabled = activeSheet == null, onBack = onBack)
 
     val speedLabel = SPEED_OPTIONS.firstOrNull { it.first == userPrefs.stepDelayMs }?.second?.first ?: "Normal"
-    val themeLabel = THEME_OPTIONS.firstOrNull { it.first == userPrefs.themeMode }?.second?.first ?: "System"
+    val themeLabel = THEME_OPTIONS.firstOrNull { it.first == userPrefs.themeMode }?.second?.first ?: "Light"
 
     Column(
         modifier = Modifier

@@ -45,6 +45,8 @@ import com.handsfree.data.CatalogFlow
 import com.handsfree.data.FlowCatalog
 import com.handsfree.designsystem.theme.HandsfreeTheme
 import com.handsfree.designsystem.theme.HandsfreeTypography
+import com.handsfree.telecom.SimProfile
+import com.handsfree.telecom.SimRoutingPolicy
 
 private val CARRIER_FILTER_OPTIONS = listOf<Pair<String?, String>>(
     null to "All",
@@ -55,11 +57,12 @@ private val CARRIER_FILTER_OPTIONS = listOf<Pair<String?, String>>(
 
 /**
  * Dedicated library for ALL USSD flows — multi-step bundles, menus, balances, numbers, and saved flows.
- * Uses a sliding segmented carrier picker, calm tonal grouped rows, and delete confirmation for user flows.
+ * Pre-checks active SIMs so flows for missing carriers are clearly disabled before tapping.
  */
 @Composable
 fun FlowsScreen(
     selectedFilterMccMnc: String?,
+    availableSims: List<SimProfile>,
     savedFlows: List<CatalogFlow>,
     isRunning: Boolean,
     libraryMessage: String?,
@@ -156,6 +159,7 @@ fun FlowsScreen(
                 if (menuFlows.isNotEmpty()) {
                     GroupedSection(title = "Services") {
                         menuFlows.forEachIndexed { index, flow ->
+                            val hasSim = SimRoutingPolicy.hasMatchingSim(availableSims, flow.mccMnc)
                             val icon = when (flow.mccMnc) {
                                 "620-02" -> Icons.Rounded.Bolt
                                 "620-01" -> Icons.Rounded.DataUsage
@@ -166,26 +170,39 @@ fun FlowsScreen(
                                 subtitle = flow.description,
                                 icon = icon,
                                 iconTint = colors.carrierAccent(flow.mccMnc),
-                                enabled = !isRunning,
+                                enabled = !isRunning && hasSim,
                                 showDivider = index < menuFlows.lastIndex,
-                                showChevron = flow.requiresPreFlight,
-                                trailingValue = if (flow.requiresPreFlight) null else flow.defaultEntry,
+                                showChevron = hasSim && flow.requiresPreFlight,
+                                trailingValue = when {
+                                    !hasSim -> "No ${flow.networkName} SIM"
+                                    flow.requiresPreFlight -> null
+                                    else -> flow.defaultEntry
+                                },
                                 onClick = {
                                     haptics.tick()
                                     onLaunchFlow(flow)
                                 },
                                 trailing = if (flow.isUserSaved) {
                                     {
-                                        IconButton(
-                                            onClick = { pendingDeleteFlow = flow },
-                                            modifier = Modifier.size(40.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = "Delete flow",
-                                                tint = colors.error,
-                                                modifier = Modifier.size(19.dp),
-                                            )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (!hasSim) {
+                                                Text(
+                                                    text = "No ${flow.networkName} SIM",
+                                                    style = HandsfreeTypography.Caption,
+                                                    color = colors.textSecondary,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { pendingDeleteFlow = flow },
+                                                modifier = Modifier.size(40.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Delete flow",
+                                                    tint = colors.error,
+                                                    modifier = Modifier.size(19.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 } else null,
@@ -197,6 +214,7 @@ fun FlowsScreen(
                 if (directFlows.isNotEmpty()) {
                     GroupedSection(title = "Balance & Numbers") {
                         directFlows.forEachIndexed { index, flow ->
+                            val hasSim = SimRoutingPolicy.hasMatchingSim(availableSims, flow.mccMnc)
                             val icon = if (flow.id.contains("balance") || flow.id.contains("data")) {
                                 Icons.Rounded.AccountBalanceWallet
                             } else {
@@ -207,10 +225,10 @@ fun FlowsScreen(
                                 subtitle = flow.description,
                                 icon = icon,
                                 iconTint = colors.carrierAccent(flow.mccMnc),
-                                enabled = !isRunning,
+                                enabled = !isRunning && hasSim,
                                 showDivider = index < directFlows.lastIndex,
                                 showChevron = false,
-                                trailingValue = flow.defaultEntry,
+                                trailingValue = if (hasSim) flow.defaultEntry else "No ${flow.networkName} SIM",
                                 onClick = {
                                     haptics.tick()
                                     onLaunchFlow(flow)

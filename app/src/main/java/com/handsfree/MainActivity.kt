@@ -95,9 +95,10 @@ import com.handsfree.ui.HandsfreeViewModel
 import com.handsfree.ui.HistoryScreen
 import com.handsfree.ui.HomeScreen
 import com.handsfree.ui.LocalReduceMotion
+import androidx.compose.foundation.layout.statusBarsPadding
+import com.handsfree.ui.FlowSetupScreen
 import com.handsfree.ui.OnboardingHost
 import com.handsfree.ui.OnboardingStep
-import com.handsfree.ui.PreFlightSheet
 import com.handsfree.ui.SettingsScreen
 import com.handsfree.ui.UssdFlowSessionScreen
 import com.handsfree.ui.rememberSystemReduceMotion
@@ -112,6 +113,7 @@ import kotlinx.coroutines.launch
 private enum class RootDestination {
     ONBOARDING,
     SESSION,
+    SETUP,
     SETTINGS,
     TABS,
 }
@@ -153,6 +155,7 @@ class MainActivity : ComponentActivity() {
             var showDisclosureReview by remember { mutableStateOf(false) }
             var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
             var pendingAutomationOffDial by remember { mutableStateOf<(() -> Unit)?>(null) }
+            var pendingCarrierMismatch by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
             var pendingContactField by remember { mutableStateOf<String?>(null) }
 
             val darkTheme = when (userPrefs.themeMode) {
@@ -263,7 +266,11 @@ class MainActivity : ComponentActivity() {
                     action()
                 } else {
                     pendingAction = action
-                    showCallRationale = true
+                    if (shouldShowRequestPermissionRationale(Manifest.permission.CALL_PHONE)) {
+                        showCallRationale = true
+                    } else {
+                        callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+                    }
                 }
             }
 
@@ -353,6 +360,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            fun checkSimMismatchThenRun(
+                flow: CatalogFlow,
+                selectedSim: com.handsfree.telecom.SimProfile?,
+                proceed: () -> Unit,
+            ) {
+                if (selectedSim != null && SimRoutingPolicy.isCarrierMismatch(selectedSim, flow.mccMnc)) {
+                    val simCarrier = SimRoutingPolicy.carrierNameFor(SimRoutingPolicy.detectKnownCarrier(selectedSim))
+                    val title = "Wrong SIM for ${flow.networkName}"
+                    val message = "${selectedSim.label} is $simCarrier. ${flow.networkName} codes won't work on it."
+                    pendingCarrierMismatch = Triple(title, message, proceed)
+                } else {
+                    proceed()
+                }
+            }
+
             fun triggerFlow(
                 flow: CatalogFlow,
                 prefillEntryCode: String? = null,
@@ -370,26 +392,30 @@ class MainActivity : ComponentActivity() {
                     return
                 }
                 val entry = prefillEntryCode?.takeIf { it.isNotBlank() } ?: flow.defaultEntry
-                val bestSim = if (overrideSimId != null) null else {
+                val chosenSim = if (overrideSimId != null) {
+                    uiState.availableSims.firstOrNull { it.subscriptionId == overrideSimId }
+                } else {
                     SimRoutingPolicy.chooseBestSim(
                         sims = uiState.availableSims,
                         targetMccMnc = flow.mccMnc,
                         preferredSubId = userPrefs.preferredSimByCarrier[flow.mccMnc],
                     )
                 }
-                val subId = overrideSimId ?: bestSim?.subscriptionId
-                val simLabel = overrideSimLabel ?: bestSim?.label
+                val subId = overrideSimId ?: chosenSim?.subscriptionId
+                val simLabel = overrideSimLabel ?: chosenSim?.label
                 val proceed: () -> Unit = {
                     runWithCallPermission {
                         launchCatalogFlow(flow, entry, emptyMap(), subId, simLabel, null)
                     }
                 }
-                // Direct 1-code dials work immediately even without automation enabled
-                if (flow.kind == FlowKind.DIRECT_DIAL || automationEnabled) {
-                    proceed()
-                } else {
-                    pendingAutomationOffDial = proceed
+                val afterAutomationGuard: () -> Unit = {
+                    if (flow.kind == FlowKind.DIRECT_DIAL || automationEnabled) {
+                        proceed()
+                    } else {
+                        pendingAutomationOffDial = proceed
+                    }
                 }
+                checkSimMismatchThenRun(flow, chosenSim, afterAutomationGuard)
             }
 
             LaunchedEffect(widgetAction, userPrefs.onboardingCompleted) {
@@ -418,6 +444,7 @@ class MainActivity : ComponentActivity() {
                     val rootDestination = when {
                         !userPrefs.onboardingCompleted || showDisclosureReview -> RootDestination.ONBOARDING
                         activeSession != null -> RootDestination.SESSION
+                        uiState.preFlight != null -> RootDestination.SETUP
                         uiState.settingsOpen -> RootDestination.SETTINGS
                         else -> RootDestination.TABS
                     }
@@ -437,11 +464,11 @@ class MainActivity : ComponentActivity() {
                                         (slideInVertically(HandsfreeMotion.offsetSpring()) { it / 6 } + fadeIn()) togetherWith fadeOut()
                                     initialState == RootDestination.SESSION ->
                                         fadeIn() togetherWith (slideOutVertically(HandsfreeMotion.offsetSpring()) { it / 6 } + fadeOut())
-                                    // Pushed Settings slides in/out from trailing edge
-                                    targetState == RootDestination.SETTINGS ->
+                                    // Pushed full-screen pages (Settings & Flow Setup) slide from trailing edge
+                                    targetState == RootDestination.SETTINGS || targetState == RootDestination.SETUP ->
                                         (slideInHorizontally(HandsfreeMotion.offsetSpring()) { it } + fadeIn()) togetherWith
                                             (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { -it / 5 } + fadeOut())
-                                    initialState == RootDestination.SETTINGS ->
+                                    initialState == RootDestination.SETTINGS || initialState == RootDestination.SETUP ->
                                         (slideInHorizontally(HandsfreeMotion.offsetSpring()) { -it / 5 } + fadeIn()) togetherWith
                                             (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { it } + fadeOut())
                                     else -> fadeIn() togetherWith fadeOut()
@@ -499,6 +526,56 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onBack = { viewModel.dismissSession() },
                                     )
+                                }
+                            }
+
+                            RootDestination.SETUP -> {
+                                uiState.preFlight?.let { preFlight ->
+                                    Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                                        FlowSetupScreen(
+                                            state = preFlight,
+                                            availableSims = uiState.availableSims,
+                                            isRunning = runnerState.isRunning,
+                                            onEntryChange = { viewModel.updatePreFlightEntry(it) },
+                                            onAmountChange = { viewModel.updatePreFlightAmount(it) },
+                                            onVariableChange = { name, value ->
+                                                viewModel.updatePreFlightVariable(name, value)
+                                            },
+                                            onSimSelect = { viewModel.updatePreFlightSim(it) },
+                                            onPickContact = { fieldName ->
+                                                pendingContactField = fieldName
+                                                val intent = Intent(
+                                                    Intent.ACTION_PICK,
+                                                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                                                )
+                                                contactPickerLauncher.launch(intent)
+                                            },
+                                            onConfirm = {
+                                                val flow = preFlight.flow
+                                                val entry = preFlight.entryCode.trim()
+                                                val vars = preFlight.resolvedVariables()
+                                                val selectedSim = preFlight.selectedSim
+                                                val subId = selectedSim?.subscriptionId
+                                                val simLabel = selectedSim?.label
+                                                val amountPrefill = preFlight.amountText.trim().takeIf { flow.hasAmountInput && it.isNotEmpty() }
+                                                val proceed: () -> Unit = {
+                                                    runWithCallPermission {
+                                                        viewModel.dismissPreFlight()
+                                                        launchCatalogFlow(flow, entry, vars, subId, simLabel, amountPrefill)
+                                                    }
+                                                }
+                                                val afterAutomationGuard: () -> Unit = {
+                                                    if (automationEnabled) {
+                                                        proceed()
+                                                    } else {
+                                                        pendingAutomationOffDial = proceed
+                                                    }
+                                                }
+                                                checkSimMismatchThenRun(flow, selectedSim, afterAutomationGuard)
+                                            },
+                                            onBack = { viewModel.dismissPreFlight() },
+                                        )
+                                    }
                                 }
                             }
 
@@ -606,6 +683,7 @@ class MainActivity : ComponentActivity() {
                                             AppTab.HOME -> HomeScreen(
                                                 automationEnabled = automationEnabled,
                                                 isRunning = runnerState.isRunning,
+                                                availableSims = uiState.availableSims,
                                                 savedFlowsCount = uiState.savedFlows.size,
                                                 latestHistory = uiState.history.firstOrNull(),
                                                 onOpenSettings = { viewModel.openSettings() },
@@ -615,6 +693,7 @@ class MainActivity : ComponentActivity() {
                                             )
                                             AppTab.FLOWS -> FlowsScreen(
                                                 selectedFilterMccMnc = uiState.flowFilterMccMnc,
+                                                availableSims = uiState.availableSims,
                                                 savedFlows = uiState.savedFlows,
                                                 isRunning = runnerState.isRunning,
                                                 libraryMessage = uiState.flowLibraryMessage,
@@ -628,6 +707,7 @@ class MainActivity : ComponentActivity() {
                                             )
                                             AppTab.HISTORY -> HistoryScreen(
                                                 history = uiState.history,
+                                                availableSims = uiState.availableSims,
                                                 isRunning = runnerState.isRunning,
                                                 onRunAgain = { entry ->
                                                     val targetFlow = (FlowCatalog.allBuiltIn + uiState.savedFlows)
@@ -650,48 +730,6 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-
-                                uiState.preFlight?.let { preFlight ->
-                                    PreFlightSheet(
-                                        state = preFlight,
-                                        availableSims = uiState.availableSims,
-                                        isRunning = runnerState.isRunning,
-                                        onEntryChange = { viewModel.updatePreFlightEntry(it) },
-                                        onAmountChange = { viewModel.updatePreFlightAmount(it) },
-                                        onVariableChange = { name, value ->
-                                            viewModel.updatePreFlightVariable(name, value)
-                                        },
-                                        onSimSelect = { viewModel.updatePreFlightSim(it) },
-                                        onPickContact = { fieldName ->
-                                            pendingContactField = fieldName
-                                            val intent = Intent(
-                                                Intent.ACTION_PICK,
-                                                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                                            )
-                                            contactPickerLauncher.launch(intent)
-                                        },
-                                        onConfirm = {
-                                            val flow = preFlight.flow
-                                            val entry = preFlight.entryCode.trim()
-                                            val vars = preFlight.resolvedVariables()
-                                            val subId = preFlight.selectedSim?.subscriptionId
-                                            val simLabel = preFlight.selectedSim?.label
-                                            val amountPrefill = preFlight.amountText.trim().takeIf { flow.hasAmountInput && it.isNotEmpty() }
-                                            viewModel.dismissPreFlight()
-                                            val proceed: () -> Unit = {
-                                                runWithCallPermission {
-                                                    launchCatalogFlow(flow, entry, vars, subId, simLabel, amountPrefill)
-                                                }
-                                            }
-                                            if (automationEnabled) {
-                                                proceed()
-                                            } else {
-                                                pendingAutomationOffDial = proceed
-                                            }
-                                        },
-                                        onDismiss = { viewModel.dismissPreFlight() },
-                                    )
-                                }
                             }
                         }
                     }
@@ -703,6 +741,7 @@ class MainActivity : ComponentActivity() {
                                 pendingAction = null
                             },
                             containerColor = colors.card,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
                             titleContentColor = colors.textPrimary,
                             textContentColor = colors.textSecondary,
                             title = { Text("Phone permission", style = HandsfreeTypography.Headline) },
@@ -739,6 +778,7 @@ class MainActivity : ComponentActivity() {
                         AlertDialog(
                             onDismissRequest = { pendingAutomationOffDial = null },
                             containerColor = colors.card,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
                             titleContentColor = colors.textPrimary,
                             textContentColor = colors.textSecondary,
                             title = { Text("Automation is off", style = HandsfreeTypography.Headline) },
@@ -766,6 +806,33 @@ class MainActivity : ComponentActivity() {
                                     },
                                 ) {
                                     Text("Dial manually", color = colors.textSecondary, style = HandsfreeTypography.Title)
+                                }
+                            },
+                        )
+                    }
+
+                    pendingCarrierMismatch?.let { (title, message, proceedAnyway) ->
+                        AlertDialog(
+                            onDismissRequest = { pendingCarrierMismatch = null },
+                            containerColor = colors.card,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                            titleContentColor = colors.textPrimary,
+                            textContentColor = colors.textSecondary,
+                            title = { Text(title, style = HandsfreeTypography.Headline) },
+                            text = { Text(text = message, style = HandsfreeTypography.Body) },
+                            confirmButton = {
+                                TextButton(onClick = { pendingCarrierMismatch = null }) {
+                                    Text("Cancel", color = colors.brandPrimary, style = HandsfreeTypography.Title)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = {
+                                        pendingCarrierMismatch = null
+                                        proceedAnyway()
+                                    },
+                                ) {
+                                    Text("Dial anyway", color = colors.textSecondary, style = HandsfreeTypography.Title)
                                 }
                             },
                         )

@@ -195,6 +195,12 @@ class HandsfreeViewModel(
             targetMccMnc = flow.mccMnc,
             preferredSubId = preferredSimByCarrier[flow.mccMnc],
         )
+        val initialAmount = when {
+            !flow.hasAmountInput -> ""
+            !prefillAmountText.isNullOrBlank() -> prefillAmountText
+            else -> "0.1"
+        }
+        val parsedInitialAmount = initialAmount.trim().toDoubleOrNull()
         val initialPhone = prefillPhone ?: _uiState.value.activeFavoritePhone
         val initialVars = buildMap {
             flow.variables.forEach { field ->
@@ -202,14 +208,15 @@ class HandsfreeViewModel(
                     val isPhoneLike = field.name.contains("phone", ignoreCase = true) ||
                         field.name.contains("recipient", ignoreCase = true) ||
                         field.name.contains("number", ignoreCase = true)
-                    put(field.name, if (isPhoneLike && !initialPhone.isNullOrBlank()) initialPhone else "")
+                    val resolved = field.resolvedChoices(parsedInitialAmount)
+                    val initial = when {
+                        resolved.isNotEmpty() -> resolved.first().first
+                        isPhoneLike && !initialPhone.isNullOrBlank() -> initialPhone
+                        else -> ""
+                    }
+                    put(field.name, initial)
                 }
             }
-        }
-        val initialAmount = when {
-            !flow.hasAmountInput -> ""
-            !prefillAmountText.isNullOrBlank() -> prefillAmountText
-            else -> "0.1"
         }
         _uiState.update {
             it.copy(
@@ -232,7 +239,24 @@ class HandsfreeViewModel(
 
     fun updatePreFlightAmount(value: String) {
         _uiState.update { state ->
-            state.copy(preFlight = state.preFlight?.copy(amountText = value))
+            val current = state.preFlight ?: return@update state
+            val amount = value.trim().toDoubleOrNull()
+            val updatedVars = current.variableValues.toMutableMap()
+            current.flow.variables.forEach { field ->
+                if (field.choiceRanges.isNotEmpty()) {
+                    val allowed = field.resolvedChoices(amount)
+                    val existing = updatedVars[field.name]
+                    if (existing == null || allowed.none { it.first == existing }) {
+                        updatedVars[field.name] = allowed.first().first
+                    }
+                }
+            }
+            state.copy(
+                preFlight = current.copy(
+                    amountText = value,
+                    variableValues = updatedVars,
+                ),
+            )
         }
     }
 

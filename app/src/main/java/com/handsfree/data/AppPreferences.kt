@@ -27,7 +27,7 @@ data class UserPrefs(
     val disclosureAccepted: Boolean = false,
     val stepDelayMs: Long = 1_000L,
     val highContrastMode: Boolean = false,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
     val preferredSimByCarrier: Map<String, Int> = emptyMap(),
 )
 
@@ -40,7 +40,7 @@ class AppPreferences(private val context: Context) {
     val prefs: Flow<UserPrefs> = context.handsfreeDataStore.data.map { p ->
         val theme = p[KEY_THEME_MODE]
             ?.let { raw -> runCatching { ThemeMode.valueOf(raw) }.getOrNull() }
-            ?: ThemeMode.SYSTEM
+            ?: ThemeMode.LIGHT
         val simPrefs = buildMap {
             p[KEY_SIM_MTN]?.let { put("620-01", it) }
             p[KEY_SIM_TELECEL]?.let { put("620-02", it) }

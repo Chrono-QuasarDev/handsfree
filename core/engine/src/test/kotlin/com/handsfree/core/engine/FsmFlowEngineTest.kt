@@ -327,4 +327,67 @@ class FsmFlowEngineTest {
         )
         assertEquals(FsmResult.TapOption("bundle", "56 MB - 1 day", 1), FsmFlowEngine(dayFlow).onScreen(menu))
     }
+
+    @Test
+    fun `synonymVar selects 30 days or No expiry for GHS 100 Telecel menu and halts if requested validity is absent`() {
+        val flow = FsmFlow(
+            id = "telecel-flexi-choice",
+            networkMccMnc = "620-02",
+            name = "Telecel Flexi",
+            entry = "*700#",
+            variables = mapOf(
+                "bundle_validity" to FlowVariable(type = "choice", label = "Bundle", required = false),
+            ),
+            startState = "bundle",
+            states = listOf(
+                FsmState(
+                    id = "bundle",
+                    matchText = listOf("Select preferred bundle"),
+                    action = FsmAction.SelectOption(
+                        synonyms = listOf("1 day"),
+                        synonymVar = "bundle_validity",
+                        nextState = "done",
+                    ),
+                ),
+                FsmState(id = "done", action = FsmAction.ParseResult()),
+            ),
+        )
+        val ghs100Menu = UssdScreen(
+            "com.android.phone",
+            "Select preferred bundle",
+            listOf(Option(1, "39 GB - 30 days"), Option(2, "33.43 GB - No expiry"), Option(0, "Back")),
+            InputField(false, null),
+        )
+
+        assertEquals(
+            FsmResult.TapOption("bundle", "39 GB - 30 days", 1),
+            FsmFlowEngine(flow, mapOf("bundle_validity" to "30 days")).onScreen(ghs100Menu),
+        )
+        assertEquals(
+            FsmResult.TapOption("bundle", "33.43 GB - No expiry", 2),
+            FsmFlowEngine(flow, mapOf("bundle_validity" to "No expiry")).onScreen(ghs100Menu),
+        )
+
+        val ghs10Menu = UssdScreen(
+            "com.android.phone",
+            "Select preferred bundle",
+            listOf(Option(1, "1.5 GB - 7 days"), Option(2, "1.1 GB - No expiry"), Option(0, "Back")),
+            InputField(false, null),
+        )
+        assertEquals(
+            FsmResult.TapOption("bundle", "1.5 GB - 7 days", 1),
+            FsmFlowEngine(flow, mapOf("bundle_validity" to "7 days")).onScreen(ghs10Menu),
+        )
+
+        val wrongVar = FsmFlowEngine(flow, mapOf("bundle_validity" to "1 day")).onScreen(ghs100Menu)
+        assertTrue(wrongVar is FsmResult.PausedForGuide && wrongVar.reason.contains("1 day"))
+
+        val invalidRef = flow.copy(
+            states = listOf(
+                FsmState("bundle", action = FsmAction.SelectOption(listOf("1 day"), "done", synonymVar = "ghost")),
+                FsmState("done", action = FsmAction.ParseResult()),
+            ),
+        )
+        assertTrue(FsmFlowJson.validate(invalidRef).any { it.path.contains("synonymVar") })
+    }
 }
