@@ -165,32 +165,6 @@ fun FlowSetupScreen(
                 PinShieldPill(text = "PIN stays yours")
             }
 
-            flow.noPinWarning?.let { warning ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = HandsfreeTheme.shapes.input,
-                    color = colors.pendingContainer,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
-                            contentDescription = null,
-                            tint = colors.pending,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = warning,
-                            style = HandsfreeTypography.Label,
-                            color = colors.pending,
-                        )
-                    }
-                }
-            }
-
             if (mismatchedSim != null) {
                 val simCarrier = SimRoutingPolicy.carrierNameFor(
                     SimRoutingPolicy.detectKnownCarrier(mismatchedSim),
@@ -254,7 +228,7 @@ fun FlowSetupScreen(
                             onValueChange = onAmountChange,
                             label = "Amount (GHS)",
                             supportingText = if (state.isAmountValid) {
-                                "$rangeLabel · 0% E-Levy"
+                                null
                             } else {
                                 "Enter $rangeLabel"
                             },

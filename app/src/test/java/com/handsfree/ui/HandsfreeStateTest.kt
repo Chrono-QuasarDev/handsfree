@@ -291,6 +291,19 @@ class HandsfreeStateTest {
             "Enter your PIN directly on the carrier prompt.",
             humanizeSessionSummary("Halted: PinGate", HistoryStatus.HALTED, null),
         )
+        assertEquals(true, isCancelledHalt(HistoryStatus.STOPPED, "Stopped by user"))
+        assertEquals(
+            true,
+            isCancelledHalt(HistoryStatus.HALTED, "Halted: Failed to set reply text (input=null)"),
+        )
+        assertEquals(
+            false,
+            isCancelledHalt(HistoryStatus.FAILED, "Halted: NoRule"),
+        )
+        assertEquals(
+            "Stopped before finishing.",
+            humanizeSessionSummary("Halted: Failed to set reply text (input=null)", HistoryStatus.HALTED, "1. Flexi"),
+        )
 
         val vm = HandsfreeViewModel()
         vm.openPreFlight(telecelFlow, emptyMap())

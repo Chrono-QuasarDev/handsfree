@@ -273,21 +273,23 @@ fun HistoryScreen(
                                                 color = colors.brandPrimary,
                                             )
                                         }
-                                        val rawDetail = entry.receiptText?.takeIf { it.isNotBlank() }
-                                        val detailText = rawDetail
-                                            ?: humanizeSessionSummary(entry.summary, entry.status, null)
-                                            ?: entry.summary
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = colors.canvas,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Text(
-                                                text = detailText,
-                                                style = HandsfreeTypography.Body,
-                                                color = colors.textPrimary,
-                                                modifier = Modifier.padding(12.dp),
-                                            )
+                                        if (!isCancelledHalt(entry.status, entry.summary)) {
+                                            val rawDetail = entry.receiptText?.takeIf { it.isNotBlank() }
+                                            val detailText = rawDetail
+                                                ?: humanizeSessionSummary(entry.summary, entry.status, null)
+                                                ?: entry.summary
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = colors.canvas,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Text(
+                                                    text = detailText,
+                                                    style = HandsfreeTypography.Body,
+                                                    color = colors.textPrimary,
+                                                    modifier = Modifier.padding(12.dp),
+                                                )
+                                            }
                                         }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),

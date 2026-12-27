@@ -386,7 +386,12 @@ private fun OutcomeStateView(session: ActiveFlowSession) {
         session.txId?.let { add("Ref $it") }
     }
     val rawReceipt = session.receiptText?.takeIf { it.isNotBlank() }
-    val friendlyReason = humanizeSessionSummary(session.summary, status, rawReceipt)
+    val hideDetails = isCancelledHalt(status, session.summary)
+    val friendlyReason = if (hideDetails) {
+        null
+    } else {
+        humanizeSessionSummary(session.summary, status, rawReceipt)
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -449,7 +454,7 @@ private fun OutcomeStateView(session: ActiveFlowSession) {
                     textAlign = TextAlign.Center,
                 )
             }
-            if (rawReceipt != null && friendlyReason != null) {
+            if (!hideDetails && rawReceipt != null && friendlyReason != null) {
                 Text(
                     text = friendlyReason,
                     style = HandsfreeTypography.Label,
@@ -459,18 +464,20 @@ private fun OutcomeStateView(session: ActiveFlowSession) {
             }
         }
 
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = colors.card,
-        ) {
-            Text(
-                text = rawReceipt ?: friendlyReason ?: session.summary,
-                style = HandsfreeTypography.Body,
-                color = colors.textPrimary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-            )
+        if (!hideDetails) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = colors.card,
+            ) {
+                Text(
+                    text = rawReceipt ?: friendlyReason ?: session.summary,
+                    style = HandsfreeTypography.Body,
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                )
+            }
         }
     }
 }
@@ -478,8 +485,23 @@ private fun OutcomeStateView(session: ActiveFlowSession) {
 private val OPTION_NOT_FOUND_REGEX = Regex("""Option not found for '[^']+' \(([^)]+)\)""", RegexOption.IGNORE_CASE)
 
 /**
+ * True when the user stopped the flow or dismissed the carrier USSD dialog mid-step
+ * (which causes reply/send node lookup to fail because the dialog is already gone).
+ */
+internal fun isCancelledHalt(
+    status: HistoryStatus,
+    statusText: String,
+): Boolean {
+    if (status == HistoryStatus.STOPPED) return true
+    if (status != HistoryStatus.HALTED) return false
+    val clean = statusText.removePrefix("Halted:").trim()
+    return clean.startsWith("Failed to set reply text", ignoreCase = true) ||
+        clean.startsWith("Failed to click Send", ignoreCase = true)
+}
+
+/**
  * Translates internal runner halt reasons into plain English so developer jargon
- * (NoRule, step_3, PinGate, DialRefused) never leaks into consumer UI.
+ * (NoRule, step_3, PinGate, DialRefused, input=null) never leaks into consumer UI.
  */
 internal fun humanizeSessionSummary(
     statusText: String,
@@ -491,6 +513,9 @@ internal fun humanizeSessionSummary(
     return when {
         status == HistoryStatus.CONFIRMED -> null
         status == HistoryStatus.STOPPED -> "You stopped this flow."
+        clean.startsWith("Failed to set reply text", ignoreCase = true) ||
+            clean.startsWith("Failed to click Send", ignoreCase = true) ->
+            "Stopped before finishing."
         optionMatch != null -> {
             val wanted = optionMatch.groupValues[1].trim()
             "\"$wanted\" wasn't offered — finish on the prompt below."
