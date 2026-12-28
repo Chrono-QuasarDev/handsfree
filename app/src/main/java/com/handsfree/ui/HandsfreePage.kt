@@ -1,6 +1,8 @@
 package com.handsfree.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,14 +15,20 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -31,33 +39,41 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.handsfree.designsystem.theme.HandsfreeTheme
 import com.handsfree.designsystem.theme.HandsfreeTypography
 import kotlin.math.abs
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * Apple rubber-band curve (WWDC 2018 Designing Fluid Interfaces):
- * progressive resistance past a boundary so overscroll feels soft and physical.
+ * Extra bottom clearance provided by the floating pill navigation bar on tab screens
+ * so the final card always scrolls cleanly above the pill.
  */
-private fun rubberband(overshoot: Float, dimension: Float, constant: Float = 0.55f): Float {
-    if (overshoot <= 0f || dimension <= 0f) return 0f
-    return (overshoot * dimension * constant) / (dimension + constant * abs(overshoot))
+val LocalFloatingNavBottomPadding = compositionLocalOf { 0.dp }
+
+/**
+ * Apple rubber-band curve applied ONLY past the resting/expanded boundaries so travel
+ * between the two states tracks smoothly without feeling like thick glue.
+ */
+private fun boundaryRubberband(overshoot: Float, dimension: Float, constant: Float = 0.55f): Float {
+    if (overshoot == 0f || dimension <= 0f) return 0f
+    val sign = if (overshoot > 0f) 1f else -1f
+    val mag = abs(overshoot)
+    return sign * (mag * dimension * constant) / (dimension + constant * mag)
 }
 
 /**
- * Unified, single-surface scrollable page following Apple HIG + Taste craft:
+ * Unified, single-surface scrollable page following Apple fluid interface physics:
  * - Zero header/body separation (no separate header container, no hard divider)
  * - Left-aligned Display title on the exact same top row as actions / back button
- * - Pulling down at the top smoothly enlarges the title downward with rubber-band resistance
- *   and settles back to the original resting layout via a critically damped spring
- * - Soft scroll-edge canvas fade appears only when content scrolls past the top edge
+ * - Smooth two-state pull-down reachability header (0.88x direct tracking inside travel,
+ *   light rubber-band only past boundaries, velocity-aware snap to Resting or Expanded)
+ * - Staggered 3-frame title handoff when scrolling up into content
  */
 @Composable
 fun HandsfreeScrollPage(
@@ -75,43 +91,112 @@ fun HandsfreeScrollPage(
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     val screenPadding = HandsfreeTheme.spacing.screenPadding
+    val floatingBottomPadding = LocalFloatingNavBottomPadding.current
 
-    val maxPullPx = with(density) { 180.dp.toPx() }
-    val pullRawPx = remember(title) { Animatable(0f) }
+    val maxExpandPx = with(density) { 156.dp.toPx() }
+    val maxOvershootPx = with(density) { 44.dp.toPx() }
+    val dragGain = 0.88f
+    val velocityThresholdPx = with(density) { 420.dp.toPx() }
 
-    val nestedScrollConnection = remember(reduceMotion, maxPullPx) {
+    // Synchronous float state for zero-lag 1:1 finger tracking; Animatable drives settle springs.
+    var expansionPx by remember(title) { mutableFloatStateOf(0f) }
+    var settleJob by remember(title) { mutableStateOf<Job?>(null) }
+
+    fun cancelSettle() {
+        settleJob?.cancel()
+        settleJob = null
+    }
+
+    fun settleTo(targetPx: Float, initialVelocity: Float) {
+        cancelSettle()
+        val start = expansionPx
+        if (abs(targetPx - start) < 0.5f) {
+            expansionPx = targetPx
+            return
+        }
+        val anim = Animatable(start)
+        settleJob = scope.launch {
+            anim.animateTo(
+                targetValue = targetPx,
+                initialVelocity = initialVelocity.coerceIn(-2_400f, 2_400f),
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = 340f,
+                ),
+            ) {
+                expansionPx = value
+            }
+            expansionPx = targetPx
+            settleJob = null
+        }
+    }
+
+    val nestedScrollConnection = remember(reduceMotion, maxExpandPx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (reduceMotion) return Offset.Zero
-                val current = pullRawPx.value
-                if (current > 0f && available.y < 0f && source == NestedScrollSource.UserInput) {
-                    val next = (current + available.y).coerceAtLeast(0f)
-                    val consumed = next - current
-                    scope.launch { pullRawPx.snapTo(next) }
-                    return Offset(0f, consumed)
+                val dy = available.y
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+
+                // Pulling down while at top: expand smoothly at 0.88x direct response (no thick glue)
+                if (dy > 0f && scrollState.value == 0) {
+                    cancelSettle()
+                    val delta = dy * dragGain
+                    expansionPx = (expansionPx + delta).coerceAtMost(maxExpandPx + maxOvershootPx * 3f)
+                    return Offset(0f, dy)
+                }
+
+                // Pushing up while expanded: collapse smoothly back toward resting 0 before scrolling list
+                if (dy < 0f && expansionPx > 0f) {
+                    cancelSettle()
+                    val next = expansionPx + dy * dragGain
+                    return if (next >= 0f) {
+                        expansionPx = next
+                        Offset(0f, dy)
+                    } else {
+                        val consumedY = -(expansionPx / dragGain)
+                        expansionPx = 0f
+                        Offset(0f, consumedY)
+                    }
                 }
                 return Offset.Zero
             }
 
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (reduceMotion) return Offset.Zero
-                if (available.y > 0f && scrollState.value == 0 && source == NestedScrollSource.UserInput) {
-                    val next = (pullRawPx.value + available.y).coerceAtMost(maxPullPx * 2f)
-                    scope.launch { pullRawPx.snapTo(next) }
-                    return Offset(0f, available.y)
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (reduceMotion) return Velocity.Zero
+                if (expansionPx <= 0f) return Velocity.Zero
+
+                val current = expansionPx.coerceIn(0f, maxExpandPx + maxOvershootPx)
+                val vY = available.y
+                val shouldExpand = when {
+                    // Intentional quick swipe down opens generously (ignores tiny accidental bumps)
+                    vY > velocityThresholdPx && current >= maxExpandPx * 0.14f -> true
+                    // Intentional swipe up tucks right back to resting layout
+                    vY < -velocityThresholdPx -> false
+                    // Slow deliberate drag settles based on position past ~40%
+                    else -> current >= maxExpandPx * 0.40f
                 }
-                return Offset.Zero
+                val target = if (shouldExpand) maxExpandPx else 0f
+                settleTo(target, vY * dragGain)
+                // Consume vertical fling while snapping the header so the list doesn't jump underneath
+                return Velocity(0f, vY)
             }
         }
     }
 
-    val rubberPx = if (reduceMotion) 0f else rubberband(pullRawPx.value, maxPullPx)
-    val pullRatio = (rubberPx / (maxPullPx * 0.5f)).coerceIn(0f, 1f)
-    val titleScale = 1f + (0.16f * pullRatio)
-    val titleShiftY = rubberPx * 0.58f
+    val displayOffsetPx = if (reduceMotion) {
+        0f
+    } else if (expansionPx <= maxExpandPx) {
+        expansionPx.coerceAtLeast(0f)
+    } else {
+        maxExpandPx + boundaryRubberband(expansionPx - maxExpandPx, maxOvershootPx)
+    }
+    val expandRatio = (displayOffsetPx / maxExpandPx).coerceIn(0f, 1.15f)
+    val titleScale = 1f + (0.18f * expandRatio)
+    val titleShiftY = displayOffsetPx * 0.48f
 
     // Staggered 3-frame handoff on scroll-up (never shows two overlapping titles):
-    // 0..34dp: large title gently fades & scales out as it scrolls away
+    // 4..36dp: large title gently fades & scales out as it scrolls away
     // 32..60dp: compact inline title softly fades in beside pinned controls
     val largeExitStartPx = with(density) { 4.dp.toPx() }
     val largeExitEndPx = with(density) { 36.dp.toPx() }
@@ -128,22 +213,7 @@ fun HandsfreeScrollPage(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
-            .nestedScroll(nestedScrollConnection)
-            // Read-only final pass listener: detects finger lift on slow or fast drags
-            // without ever consuming taps, clicks, or scroll flings.
-            .pointerInput(reduceMotion) {
-                if (reduceMotion) return@pointerInput
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Final)
-                        if (event.changes.none { it.pressed } && pullRawPx.value > 0f) {
-                            scope.launch {
-                                pullRawPx.animateTo(0f, HandsfreeMotion.floatSpring())
-                            }
-                        }
-                    }
-                }
-            },
+            .nestedScroll(nestedScrollConnection),
     ) {
         val viewportHeight = maxHeight
 
@@ -159,7 +229,6 @@ fun HandsfreeScrollPage(
             Spacer(modifier = Modifier.height(6.dp))
 
             // Large left-aligned title lives inside the scrolling body itself.
-            // Leading/trailing space reserves room for pinned navigationIcon / actions on row 1.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -192,16 +261,22 @@ fun HandsfreeScrollPage(
                 }
             }
 
-            // Body flows seamlessly right below the title and breathes down on overscroll
+            // Body flows seamlessly right below the title and glides down cleanly on expand
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .graphicsLayer { translationY = rubberPx },
+                    .graphicsLayer { translationY = displayOffsetPx },
                 verticalArrangement = Arrangement.spacedBy(contentSpacing),
                 content = content,
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(
+                modifier = Modifier
+                    .height(24.dp + floatingBottomPadding)
+                    .then(
+                        if (floatingBottomPadding > 0.dp) Modifier.navigationBarsPadding() else Modifier,
+                    ),
+            )
         }
 
         // Soft scroll-edge canvas fade (only visible while content scrolls behind pinned controls)

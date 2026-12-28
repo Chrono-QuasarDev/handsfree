@@ -19,21 +19,25 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material.icons.Icons
@@ -41,12 +45,6 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
@@ -57,7 +55,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -89,11 +89,13 @@ import com.handsfree.exec.UssdExecutorService
 import com.handsfree.telecom.SimRouter
 import com.handsfree.telecom.SimRoutingPolicy
 import com.handsfree.ui.AppTab
+import com.handsfree.ui.FloatingPillNavBar
 import com.handsfree.ui.FlowsScreen
 import com.handsfree.ui.HandsfreeMotion
 import com.handsfree.ui.HandsfreeViewModel
 import com.handsfree.ui.HistoryScreen
 import com.handsfree.ui.HomeScreen
+import com.handsfree.ui.LocalFloatingNavBottomPadding
 import com.handsfree.ui.LocalReduceMotion
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.handsfree.ui.FlowSetupScreen
@@ -473,21 +475,35 @@ class MainActivity : ComponentActivity() {
                                 fadeIn(snap()) togetherWith fadeOut(snap())
                             } else {
                                 when {
-                                    // Dedicated USSD instrument enters/exits vertically along the same axis
-                                    targetState == RootDestination.SESSION ->
-                                        (slideInVertically(HandsfreeMotion.offsetSpring()) { it / 8 } + fadeIn(HandsfreeMotion.floatSpring())) togetherWith
-                                            fadeOut(androidx.compose.animation.core.tween(140, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                                    initialState == RootDestination.SESSION ->
-                                        fadeIn(androidx.compose.animation.core.tween(180)) togetherWith
-                                            (slideOutVertically(HandsfreeMotion.offsetSpring()) { it / 8 } + fadeOut(androidx.compose.animation.core.tween(140, easing = androidx.compose.animation.core.FastOutSlowInEasing)))
+                                    // Dedicated USSD instrument zooms calmly into focus (no awkward vertical drop/rise)
+                                    targetState == RootDestination.SESSION -> {
+                                        val focusSpring = spring<Float>(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = 360f,
+                                        )
+                                        (scaleIn(initialScale = 0.94f, animationSpec = focusSpring) +
+                                            fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
+                                            (scaleOut(targetScale = 1.03f, animationSpec = focusSpring) +
+                                                fadeOut(tween(150, easing = FastOutSlowInEasing)))
+                                    }
+                                    initialState == RootDestination.SESSION -> {
+                                        val focusSpring = spring<Float>(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = 360f,
+                                        )
+                                        (scaleIn(initialScale = 1.03f, animationSpec = focusSpring) +
+                                            fadeIn(tween(200, easing = FastOutSlowInEasing))) togetherWith
+                                            (scaleOut(targetScale = 0.94f, animationSpec = focusSpring) +
+                                                fadeOut(tween(160, easing = FastOutSlowInEasing)))
+                                    }
                                     // Pushed full-screen pages (Settings & Flow Setup) slide from trailing edge
                                     targetState == RootDestination.SETTINGS || targetState == RootDestination.SETUP ->
                                         (slideInHorizontally(HandsfreeMotion.offsetSpring()) { it / 2 } + fadeIn(HandsfreeMotion.floatSpring())) togetherWith
-                                            (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { -it / 6 } + fadeOut(androidx.compose.animation.core.tween(140, easing = androidx.compose.animation.core.FastOutSlowInEasing)))
+                                            (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { -it / 6 } + fadeOut(tween(140, easing = FastOutSlowInEasing)))
                                     initialState == RootDestination.SETTINGS || initialState == RootDestination.SETUP ->
-                                        (slideInHorizontally(HandsfreeMotion.offsetSpring()) { -it / 6 } + fadeIn(androidx.compose.animation.core.tween(180))) togetherWith
-                                            (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { it / 2 } + fadeOut(androidx.compose.animation.core.tween(140, easing = androidx.compose.animation.core.FastOutSlowInEasing)))
-                                    else -> fadeIn(HandsfreeMotion.floatSpring()) togetherWith fadeOut(androidx.compose.animation.core.tween(140))
+                                        (slideInHorizontally(HandsfreeMotion.offsetSpring()) { -it / 6 } + fadeIn(tween(180))) togetherWith
+                                            (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { it / 2 } + fadeOut(tween(140, easing = FastOutSlowInEasing)))
+                                    else -> fadeIn(HandsfreeMotion.floatSpring()) togetherWith fadeOut(tween(140))
                                 }
                             }
                         },
@@ -615,123 +631,106 @@ class MainActivity : ComponentActivity() {
                             }
 
                             RootDestination.TABS -> {
-                                Scaffold(
-                                    containerColor = colors.canvas,
-                                    bottomBar = {
-                                        Column(modifier = Modifier.fillMaxWidth()) {
-                                            HorizontalDivider(
-                                                modifier = Modifier.height(0.6.dp),
-                                                color = colors.cardBorder.copy(alpha = if (colors.isHighContrast) 0.9f else 0.55f),
-                                            )
-                                            NavigationBar(
-                                                containerColor = if (colors.isHighContrast) {
-                                                    colors.card
-                                                } else {
-                                                    colors.card.copy(alpha = 0.92f)
-                                                },
-                                                contentColor = colors.textPrimary,
-                                                tonalElevation = 0.dp,
-                                            ) {
-                                                AppTab.entries.forEach { tab ->
-                                                    val selected = uiState.activeTab == tab
-                                                    NavigationBarItem(
-                                                        selected = selected,
-                                                        onClick = {
-                                                            if (!selected) {
-                                                                haptics.tick()
-                                                                viewModel.selectTab(tab)
-                                                            }
-                                                        },
-                                                        icon = {
-                                                            Icon(
-                                                                imageVector = tab.icon(),
-                                                                contentDescription = tab.label,
-                                                            )
-                                                        },
-                                                        label = {
-                                                            Text(
-                                                                text = tab.label,
-                                                                style = HandsfreeTypography.Caption,
-                                                            )
-                                                        },
-                                                        colors = NavigationBarItemDefaults.colors(
-                                                            selectedIconColor = colors.brandPrimary,
-                                                            selectedTextColor = colors.brandPrimary,
-                                                            indicatorColor = colors.brandContainer,
-                                                            unselectedIconColor = colors.textSecondary,
-                                                            unselectedTextColor = colors.textSecondary,
-                                                        ),
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    },
-                                ) { innerPadding ->
-                                    AnimatedContent(
-                                        targetState = uiState.activeTab,
+                                CompositionLocalProvider(LocalFloatingNavBottomPadding provides 92.dp) {
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .padding(innerPadding),
-                                        transitionSpec = {
-                                            if (reduceMotion) {
-                                                fadeIn(snap()) togetherWith fadeOut(snap())
-                                            } else {
-                                                val forward = targetState.ordinal >= initialState.ordinal
-                                                (slideInHorizontally(HandsfreeMotion.offsetSpring()) { w ->
-                                                    if (forward) w / 16 else -w / 16
-                                                } + fadeIn(androidx.compose.animation.core.tween(180))) togetherWith
-                                                    (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { w ->
-                                                        if (forward) -w / 16 else w / 16
-                                                    } + fadeOut(androidx.compose.animation.core.tween(110)))
+                                            .background(colors.canvas),
+                                    ) {
+                                        AnimatedContent(
+                                            targetState = uiState.activeTab,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .statusBarsPadding(),
+                                            transitionSpec = {
+                                                if (reduceMotion) {
+                                                    fadeIn(snap()) togetherWith fadeOut(snap())
+                                                } else {
+                                                    val forward = targetState.ordinal >= initialState.ordinal
+                                                    (slideInHorizontally(HandsfreeMotion.offsetSpring()) { w ->
+                                                        if (forward) w / 16 else -w / 16
+                                                    } + fadeIn(tween(180))) togetherWith
+                                                        (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { w ->
+                                                            if (forward) -w / 16 else w / 16
+                                                        } + fadeOut(tween(110)))
+                                                }
+                                            },
+                                            label = "tab_content",
+                                        ) { tab ->
+                                            when (tab) {
+                                                AppTab.HOME -> HomeScreen(
+                                                    automationEnabled = automationEnabled,
+                                                    isRunning = runnerState.isRunning,
+                                                    availableSims = uiState.availableSims,
+                                                    latestHistory = uiState.history.firstOrNull(),
+                                                    onOpenSettings = { viewModel.openSettings() },
+                                                    onFixAutomation = { openAutomationConsistent() },
+                                                    onLaunchFlow = { flow -> triggerFlow(flow) },
+                                                    onNavigateTab = { viewModel.selectTab(it) },
+                                                )
+                                                AppTab.FLOWS -> FlowsScreen(
+                                                    selectedFilterMccMnc = uiState.flowFilterMccMnc,
+                                                    availableSims = uiState.availableSims,
+                                                    savedFlows = uiState.savedFlows,
+                                                    isRunning = runnerState.isRunning,
+                                                    libraryMessage = uiState.flowLibraryMessage,
+                                                    onSelectFilter = { viewModel.setFlowFilter(it) },
+                                                    onLaunchFlow = { flow -> triggerFlow(flow) },
+                                                    onDeleteSavedFlow = { viewModel.deleteSavedFlow(it) },
+                                                    onDismissLibraryMessage = { viewModel.clearFlowLibraryMessage() },
+                                                )
+                                                AppTab.HISTORY -> HistoryScreen(
+                                                    history = uiState.history,
+                                                    availableSims = uiState.availableSims,
+                                                    isRunning = runnerState.isRunning,
+                                                    onRunAgain = { entry ->
+                                                        val targetFlow = (FlowCatalog.allBuiltIn + uiState.savedFlows)
+                                                            .firstOrNull { it.id == entry.flowId }
+                                                        if (targetFlow != null) {
+                                                            triggerFlow(
+                                                                flow = targetFlow,
+                                                                prefillEntryCode = entry.entryCode,
+                                                                prefillAmountText = entry.amountGhs?.let { amt ->
+                                                                    if (amt % 1.0 == 0.0) amt.toInt().toString() else amt.toString()
+                                                                },
+                                                            )
+                                                        }
+                                                    },
+                                                    onExportCsv = { shareHistoryCsv(uiState.history) },
+                                                    onDeleteEntry = { viewModel.deleteHistoryEntry(it) },
+                                                    onClearAll = { viewModel.clearHistory() },
+                                                    onBrowseFlows = { viewModel.selectTab(AppTab.FLOWS) },
+                                                )
                                             }
-                                        },
-                                        label = "tab_content",
-                                    ) { tab ->
-                                        when (tab) {
-                                            AppTab.HOME -> HomeScreen(
-                                                automationEnabled = automationEnabled,
-                                                isRunning = runnerState.isRunning,
-                                                availableSims = uiState.availableSims,
-                                                latestHistory = uiState.history.firstOrNull(),
-                                                onOpenSettings = { viewModel.openSettings() },
-                                                onFixAutomation = { openAutomationConsistent() },
-                                                onLaunchFlow = { flow -> triggerFlow(flow) },
-                                                onNavigateTab = { viewModel.selectTab(it) },
-                                            )
-                                            AppTab.FLOWS -> FlowsScreen(
-                                                selectedFilterMccMnc = uiState.flowFilterMccMnc,
-                                                availableSims = uiState.availableSims,
-                                                savedFlows = uiState.savedFlows,
-                                                isRunning = runnerState.isRunning,
-                                                libraryMessage = uiState.flowLibraryMessage,
-                                                onSelectFilter = { viewModel.setFlowFilter(it) },
-                                                onLaunchFlow = { flow -> triggerFlow(flow) },
-                                                onDeleteSavedFlow = { viewModel.deleteSavedFlow(it) },
-                                                onDismissLibraryMessage = { viewModel.clearFlowLibraryMessage() },
-                                            )
-                                            AppTab.HISTORY -> HistoryScreen(
-                                                history = uiState.history,
-                                                availableSims = uiState.availableSims,
-                                                isRunning = runnerState.isRunning,
-                                                onRunAgain = { entry ->
-                                                    val targetFlow = (FlowCatalog.allBuiltIn + uiState.savedFlows)
-                                                        .firstOrNull { it.id == entry.flowId }
-                                                    if (targetFlow != null) {
-                                                        triggerFlow(
-                                                            flow = targetFlow,
-                                                            prefillEntryCode = entry.entryCode,
-                                                            prefillAmountText = entry.amountGhs?.let { amt ->
-                                                                if (amt % 1.0 == 0.0) amt.toInt().toString() else amt.toString()
-                                                            },
-                                                        )
-                                                    }
-                                                },
-                                                onExportCsv = { shareHistoryCsv(uiState.history) },
-                                                onDeleteEntry = { viewModel.deleteHistoryEntry(it) },
-                                                onClearAll = { viewModel.clearHistory() },
-                                                onBrowseFlows = { viewModel.selectTab(AppTab.FLOWS) },
-                                            )
                                         }
+
+                                        // Soft scroll-edge canvas fade beneath the floating pill
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(104.dp)
+                                                .align(Alignment.BottomCenter)
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        colors = listOf(
+                                                            Color.Transparent,
+                                                            colors.canvas.copy(alpha = 0.72f),
+                                                            colors.canvas,
+                                                        ),
+                                                    ),
+                                                ),
+                                        )
+
+                                        FloatingPillNavBar(
+                                            tabs = AppTab.entries,
+                                            selectedTab = uiState.activeTab,
+                                            iconForTab = { it.icon() },
+                                            onSelectTab = { viewModel.selectTab(it) },
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .navigationBarsPadding()
+                                                .padding(bottom = 12.dp),
+                                        )
                                     }
                                 }
                             }
