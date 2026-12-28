@@ -74,6 +74,7 @@ object FlowCoordinator {
         entryOverride: String? = null,
         nowMs: Long = System.currentTimeMillis(),
         clock: () -> Long = { System.currentTimeMillis() },
+        isReadOnlyQuery: Boolean = false,
         dialAction: (String) -> Boolean,
     ): Boolean {
         val entry = entryOverride?.trim()?.takeIf { it.isNotEmpty() } ?: flow.entry
@@ -91,6 +92,7 @@ object FlowCoordinator {
             engine = engine,
             stabilityTracker = StabilityTracker(maxSessionMs = flow.guards.globalTimeoutMs),
             sessionLog = log,
+            isReadOnlyQuery = isReadOnlyQuery,
         )
         return launchRunner(runner, flow.name, entry, nowMs, dialAction)
     }
@@ -115,7 +117,14 @@ object FlowCoordinator {
             states = listOf(FsmState(id = "result", action = FsmAction.ParseResult())),
             guards = FsmGuards(stepTimeoutMs = 30_000L, globalTimeoutMs = 45_000L),
         )
-        return startFsm(flow = flow, entryOverride = entryCode, nowMs = nowMs, clock = clock, dialAction = dialAction)
+        return startFsm(
+            flow = flow,
+            entryOverride = entryCode,
+            nowMs = nowMs,
+            clock = clock,
+            isReadOnlyQuery = true,
+            dialAction = dialAction,
+        )
     }
 
     private fun launchRunner(
@@ -184,7 +193,7 @@ object FlowCoordinator {
                 val haltReason = runner.lastHaltReason
                 val doneText = runner.completionSummary?.let { "Done — $it" }
                     ?: "Done — ${runner.flowId} completed"
-                val screenText = screen.title.ifBlank { screen.rawText }.takeIf { it.isNotBlank() }
+                val screenText = screen.rawText.ifBlank { screen.title }.takeIf { it.isNotBlank() }
                 _state.value = FlowUiState(
                     isRunning = false,
                     statusText = if (haltReason == null) doneText else "Halted: $haltReason",
@@ -220,7 +229,7 @@ object FlowCoordinator {
         runner.recordExternalHalt(reason, screen.screenClass, nowMs)
         UssdExecutorService.activeRunner = null
         lastScreen = null
-        val screenText = screen.title.ifBlank { screen.rawText }.takeIf { it.isNotBlank() }
+        val screenText = screen.rawText.ifBlank { screen.title }.takeIf { it.isNotBlank() }
         _state.value = FlowUiState(
             isRunning = false,
             statusText = "Halted: $reason",

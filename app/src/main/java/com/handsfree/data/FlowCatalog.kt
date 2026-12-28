@@ -195,10 +195,10 @@ object FlowCatalog {
             else -> "All networks"
         }
         val subtitle = when (sc.id) {
-            "gh-airtime-balance" -> "Check airtime balance · ${sc.code}"
-            "telecel-data-balance" -> "Check Telecel data · ${sc.code}"
-            "at-data-balance" -> "Check AT data · ${sc.code}"
-            else -> "Show your number · ${sc.code}"
+            "gh-airtime-balance" -> "Check airtime balance"
+            "telecel-data-balance" -> "Check Telecel data"
+            "at-data-balance" -> "Check AT data"
+            else -> "Show your number"
         }
         CatalogFlow(
             id = sc.id,
@@ -208,7 +208,7 @@ object FlowCatalog {
             mccMnc = mccMnc,
             defaultEntry = sc.code,
             description = subtitle,
-            stepsPreview = listOf(sc.code, "Result"),
+            stepsPreview = listOf("Check", "Result"),
             kind = FlowKind.DIRECT_DIAL,
             hasAmountInput = false,
         )

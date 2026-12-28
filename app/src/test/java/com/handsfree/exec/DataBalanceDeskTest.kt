@@ -373,4 +373,45 @@ class DataBalanceDeskTest {
         assertEquals("<cancel>", LoggedKey.Cancel.value)
         assertEquals("#", LoggedKey.OptionKey.fromOption(ParsedOption("#", "More")).value)
     }
+
+    @Test
+    fun `direct balance query waits past intermediate prompt and finishes cleanly on Credit Balance screen`() {
+        var now = 1_000L
+        assertTrue(
+            FlowCoordinator.startDirect(
+                flowId = "telecel-data-balance",
+                displayName = "Telecel Data",
+                mccMnc = "620-02",
+                entryCode = "*126#",
+                nowMs = now,
+                clock = { now },
+            ) { true },
+        )
+
+        val waitingPrompt = ClassifiedScreen(
+            screenClass = ScreenClass.Unknown,
+            title = "",
+            rawText = "Your request is being processed. Please wait.",
+            buttons = listOf("OK"),
+        )
+        val creditBalancePrompt = ClassifiedScreen(
+            screenClass = ScreenClass.Error, // triggered when title mentions "credit"
+            title = "Credit Balance",
+            rawText = "Your credit balance is GHS 4.50. Valid till 2027-01-30.",
+            buttons = listOf("OK"),
+        )
+
+        now = 1_100L; FlowCoordinator.onScreen(waitingPrompt, now)
+        now = 1_200L; FlowCoordinator.onScreen(waitingPrompt, now)
+        assertTrue(FlowCoordinator.state.value.isRunning)
+
+        now = 2_000L; FlowCoordinator.onScreen(creditBalancePrompt, now)
+        now = 2_100L; FlowCoordinator.onScreen(creditBalancePrompt, now)
+        assertFalse(FlowCoordinator.state.value.isRunning)
+        assertTrue(FlowCoordinator.state.value.statusText.startsWith("Done"))
+        assertEquals(
+            "Your credit balance is GHS 4.50. Valid till 2027-01-30.",
+            FlowCoordinator.state.value.lastResultText,
+        )
+    }
 }

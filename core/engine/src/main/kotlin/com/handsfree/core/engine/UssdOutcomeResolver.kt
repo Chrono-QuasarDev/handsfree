@@ -81,10 +81,29 @@ object UssdOutcomeResolver {
         "data balance",
         "bundle balance",
         "airtime balance",
+        "main balance",
+        "account balance",
+        "credit balance",
+        "bonus balance",
         "current balance",
         "available balance",
         "your balance is",
+        "your balance:",
+        "balance is",
+        "balance:",
+        "bal:",
         "remaining balance",
+        "your credit",
+        "your number is",
+        "your telecel number",
+        "your vodafone number",
+        "your mtn number",
+        "your at number",
+        "your msisdn",
+        "mb left",
+        "gb left",
+        "data left",
+        "valid till",
         "activated",
     )
 
@@ -108,10 +127,14 @@ object UssdOutcomeResolver {
             statusText.contains("Stopped", ignoreCase = true) -> UssdOutcomeStatus.STOPPED
             statusText.startsWith("Halted", ignoreCase = true) ||
                 statusText.startsWith("Failed", ignoreCase = true) -> {
-                if (text.isNotEmpty() && classifyReceiptText(text) == UssdOutcomeStatus.FAILED) {
-                    UssdOutcomeStatus.FAILED
-                } else {
-                    UssdOutcomeStatus.HALTED
+                val receiptStatus = if (text.isNotEmpty()) classifyReceiptText(text) else UssdOutcomeStatus.UNKNOWN
+                val isHardHalt = statusText.contains("PinGate", ignoreCase = true) ||
+                    statusText.contains("Timeout", ignoreCase = true) ||
+                    statusText.contains("DialRefused", ignoreCase = true)
+                when {
+                    receiptStatus == UssdOutcomeStatus.FAILED -> UssdOutcomeStatus.FAILED
+                    !isHardHalt && receiptStatus == UssdOutcomeStatus.CONFIRMED -> UssdOutcomeStatus.CONFIRMED
+                    else -> UssdOutcomeStatus.HALTED
                 }
             }
             text.isNotEmpty() -> classifyReceiptText(text)

@@ -98,4 +98,36 @@ class UssdOutcomeResolverTest {
         )
         assertEquals(UssdOutcomeStatus.HALTED, menuHalt.status)
     }
+
+    @Test
+    fun confirmsTelecelBalanceAndNumberRepliesEvenAfterSensitiveKeywordHalt() {
+        assertEquals(
+            UssdOutcomeStatus.CONFIRMED,
+            UssdOutcomeResolver.resolve(
+                statusText = "Halted: Unrecognized screen — finish manually",
+                receiptText = "Your credit balance is GHS 4.50. Valid till 2027-01-30.",
+            ).status,
+        )
+        assertEquals(
+            UssdOutcomeStatus.CONFIRMED,
+            UssdOutcomeResolver.resolve(
+                statusText = "Done — telecel-data-balance completed",
+                receiptText = "Main Balance: GHS 12.00. Bonus: 250 MB left.",
+            ).status,
+        )
+        assertEquals(
+            UssdOutcomeStatus.CONFIRMED,
+            UssdOutcomeResolver.resolve(
+                statusText = "Done — telecel-my-number completed",
+                receiptText = "Your Telecel number is 0501234567",
+            ).status,
+        )
+        assertEquals(
+            UssdOutcomeStatus.HALTED,
+            UssdOutcomeResolver.resolve(
+                statusText = "Halted: Timeout",
+                receiptText = "Your credit balance is GHS 4.50.",
+            ).status,
+        )
+    }
 }

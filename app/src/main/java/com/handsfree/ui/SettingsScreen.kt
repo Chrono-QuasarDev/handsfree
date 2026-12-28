@@ -24,11 +24,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SimCard
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,12 +57,6 @@ private val SUPPORTED_CARRIERS = listOf(
     "620-03" to "AT",
 )
 
-private val SPEED_OPTIONS = listOf(
-    0L to Pair("Fast", "Instant replies"),
-    1_000L to Pair("Normal", "Balanced pacing"),
-    2_000L to Pair("Slow", "Extra safe for slow networks"),
-)
-
 private val THEME_OPTIONS = listOf(
     ThemeMode.LIGHT to Pair("Light", "Bright daylight theme"),
     ThemeMode.DARK to Pair("Dark", "Easy on the eyes"),
@@ -72,18 +64,16 @@ private val THEME_OPTIONS = listOf(
 )
 
 private enum class SettingsSheet {
-    SPEED,
     THEME,
     SIM_ROUTING,
     BATTERY_TIPS,
 }
 
 /**
- * Pushed Settings screen (3-tab shell) modeled on iOS Settings, Bitwarden, Mihon, Seal, and StreetComplete:
+ * Pushed Settings screen (3-tab shell):
  * - Single back action (top-left circular arrow + BackHandler)
  * - Self-disappearing Automation banner when disabled
  * - Zero chip soup: value subtitles open clean modal picker sheets with checkmarks
- * - Single-owner toggle row for High contrast
  * - SIM routing hidden on single-SIM devices
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -94,9 +84,7 @@ fun SettingsScreen(
     availableSims: List<SimProfile>,
     onBack: () -> Unit,
     onOpenAutomation: () -> Unit,
-    onStepDelayChange: (Long) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
-    onHighContrastChange: (Boolean) -> Unit,
     onPreferredSimChange: (mccMnc: String, subscriptionId: Int?) -> Unit,
     onPinWidget: () -> Unit,
     onOpenDisclosure: () -> Unit,
@@ -107,23 +95,12 @@ fun SettingsScreen(
 
     BackHandler(enabled = activeSheet == null, onBack = onBack)
 
-    val speedLabel = SPEED_OPTIONS.firstOrNull { it.first == userPrefs.stepDelayMs }?.second?.first ?: "Normal"
     val themeLabel = THEME_OPTIONS.firstOrNull { it.first == userPrefs.themeMode }?.second?.first ?: "Light"
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = HandsfreeTheme.spacing.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+    HandsfreeScrollPage(
+        title = "Settings",
+        contentSpacing = 20.dp,
+        navigationIcon = {
             CircularIconButton(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = "Back",
@@ -132,12 +109,8 @@ fun SettingsScreen(
                     onBack()
                 },
             )
-            Text(
-                text = "Settings",
-                style = HandsfreeTypography.Display,
-                color = colors.textPrimary,
-            )
-        }
+        },
+    ) {
 
         // Self-disappearing setup banner (Seal pattern)
         AnimatedVisibility(
@@ -170,18 +143,6 @@ fun SettingsScreen(
                 onClick = {
                     haptics.tick()
                     onOpenAutomation()
-                },
-            )
-            GroupedNavRow(
-                title = "Speed",
-                subtitle = null,
-                icon = Icons.Rounded.Speed,
-                iconTint = colors.brandPrimary,
-                trailingValue = speedLabel,
-                showDivider = true,
-                onClick = {
-                    haptics.tick()
-                    activeSheet = SettingsSheet.SPEED
                 },
             )
             if (availableSims.size >= 2) {
@@ -218,20 +179,11 @@ fun SettingsScreen(
                 icon = Icons.Rounded.DarkMode,
                 iconTint = colors.brandPrimary,
                 trailingValue = themeLabel,
-                showDivider = true,
+                showDivider = false,
                 onClick = {
                     haptics.tick()
                     activeSheet = SettingsSheet.THEME
                 },
-            )
-            GroupedToggleRow(
-                title = "High contrast",
-                subtitle = "Stronger text and borders in sunlight",
-                icon = Icons.Rounded.Contrast,
-                iconTint = colors.brandPrimary,
-                checked = userPrefs.highContrastMode,
-                onCheckedChange = onHighContrastChange,
-                showDivider = false,
             )
         }
 
@@ -260,7 +212,6 @@ fun SettingsScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
     }
 
     activeSheet?.let { sheet ->
@@ -282,22 +233,6 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (sheet) {
-                    SettingsSheet.SPEED -> {
-                        Text("Speed", style = HandsfreeTypography.Headline, color = colors.textPrimary)
-                        SPEED_OPTIONS.forEachIndexed { index, (delayVal, meta) ->
-                            OptionCheckRow(
-                                title = meta.first,
-                                subtitle = meta.second,
-                                selected = userPrefs.stepDelayMs == delayVal,
-                                showDivider = index < SPEED_OPTIONS.lastIndex,
-                                onClick = {
-                                    haptics.tick()
-                                    onStepDelayChange(delayVal)
-                                    activeSheet = null
-                                },
-                            )
-                        }
-                    }
                     SettingsSheet.THEME -> {
                         Text("Theme", style = HandsfreeTypography.Headline, color = colors.textPrimary)
                         THEME_OPTIONS.forEachIndexed { index, (mode, meta) ->

@@ -10,21 +10,15 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -56,8 +50,8 @@ private val CARRIER_FILTER_OPTIONS = listOf<Pair<String?, String>>(
 )
 
 /**
- * Dedicated library for ALL USSD flows — multi-step bundles, menus, balances, numbers, and saved flows.
- * Pre-checks active SIMs so flows for missing carriers are clearly disabled before tapping.
+ * Dedicated library for USSD flows scoped to active SIM(s),
+ * with a unified left-aligned header and calm static grouped sections.
  */
 @Composable
 fun FlowsScreen(
@@ -68,7 +62,6 @@ fun FlowsScreen(
     libraryMessage: String?,
     onSelectFilter: (String?) -> Unit,
     onLaunchFlow: (CatalogFlow) -> Unit,
-    onImportFlowJson: () -> Unit,
     onDeleteSavedFlow: (String) -> Unit,
     onDismissLibraryMessage: () -> Unit,
 ) {
@@ -76,34 +69,24 @@ fun FlowsScreen(
     val haptics = LocalHapticFeedback.current
     var pendingDeleteFlow by remember { mutableStateOf<CatalogFlow?>(null) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = HandsfreeTheme.spacing.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Flows",
-                style = HandsfreeTypography.Display,
-                color = colors.textPrimary,
-            )
-            CircularIconButton(
-                icon = Icons.Rounded.FileUpload,
-                contentDescription = "Import flow",
-                onClick = {
-                    haptics.tick()
-                    onImportFlowJson()
-                },
-            )
+    val allowedCarriers = remember(availableSims) {
+        SimRoutingPolicy.accessibleCarriers(availableSims)
+    }
+    val filterOptions = remember(allowedCarriers) {
+        if (allowedCarriers == null) {
+            CARRIER_FILTER_OPTIONS
+        } else {
+            CARRIER_FILTER_OPTIONS.filter { (code, _) -> code == null || code in allowedCarriers }
         }
+    }
+    val effectiveFilter = selectedFilterMccMnc?.takeIf { code ->
+        filterOptions.any { it.first == code }
+    }
 
+    HandsfreeScrollPage(
+        title = "Flows",
+        contentSpacing = 20.dp,
+    ) {
         AnimatedVisibility(
             visible = libraryMessage != null,
             enter = expandVertically(HandsfreeMotion.defaultSpring()) + fadeIn(),
@@ -137,29 +120,32 @@ fun FlowsScreen(
             }
         }
 
-        SegmentedControl(
-            options = CARRIER_FILTER_OPTIONS,
-            selected = selectedFilterMccMnc,
-            onSelect = onSelectFilter,
-        )
+        if (filterOptions.size > 2) {
+            SegmentedControl(
+                options = filterOptions,
+                selected = effectiveFilter,
+                onSelect = onSelectFilter,
+            )
+        }
 
         AnimatedContent(
-            targetState = selectedFilterMccMnc,
+            targetState = Pair(effectiveFilter, allowedCarriers),
             transitionSpec = { fadeIn() togetherWith fadeOut() },
             label = "flows_filter_content",
-        ) { filter ->
-            val menuFlows = (FlowCatalog.bundled + savedFlows).filter {
-                filter == null || it.mccMnc == filter
+        ) { (filter, allowed) ->
+            val menuFlows = (FlowCatalog.bundled + savedFlows).filter { flow ->
+                (allowed == null || flow.mccMnc == "all" || flow.mccMnc in allowed) &&
+                    (filter == null || flow.mccMnc == filter)
             }
-            val directFlows = FlowCatalog.directCodes.filter {
-                filter == null || it.mccMnc == "all" || it.mccMnc == filter
+            val directFlows = FlowCatalog.directCodes.filter { flow ->
+                (allowed == null || flow.mccMnc == "all" || flow.mccMnc in allowed) &&
+                    (filter == null || flow.mccMnc == "all" || flow.mccMnc == filter)
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 if (menuFlows.isNotEmpty()) {
                     GroupedSection(title = "Services") {
                         menuFlows.forEachIndexed { index, flow ->
-                            val hasSim = SimRoutingPolicy.hasMatchingSim(availableSims, flow.mccMnc)
                             val icon = when (flow.mccMnc) {
                                 "620-02" -> Icons.Rounded.Bolt
                                 "620-01" -> Icons.Rounded.DataUsage
@@ -170,39 +156,26 @@ fun FlowsScreen(
                                 subtitle = flow.description,
                                 icon = icon,
                                 iconTint = colors.carrierAccent(flow.mccMnc),
-                                enabled = !isRunning && hasSim,
+                                enabled = !isRunning,
                                 showDivider = index < menuFlows.lastIndex,
-                                showChevron = hasSim && flow.requiresPreFlight,
-                                trailingValue = when {
-                                    !hasSim -> "No ${flow.networkName} SIM"
-                                    flow.requiresPreFlight -> null
-                                    else -> flow.defaultEntry
-                                },
+                                showChevron = true,
+                                trailingValue = null,
                                 onClick = {
                                     haptics.tick()
                                     onLaunchFlow(flow)
                                 },
                                 trailing = if (flow.isUserSaved) {
                                     {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (!hasSim) {
-                                                Text(
-                                                    text = "No ${flow.networkName} SIM",
-                                                    style = HandsfreeTypography.Caption,
-                                                    color = colors.textSecondary,
-                                                )
-                                            }
-                                            IconButton(
-                                                onClick = { pendingDeleteFlow = flow },
-                                                modifier = Modifier.size(40.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.DeleteOutline,
-                                                    contentDescription = "Delete flow",
-                                                    tint = colors.error,
-                                                    modifier = Modifier.size(19.dp),
-                                                )
-                                            }
+                                        IconButton(
+                                            onClick = { pendingDeleteFlow = flow },
+                                            modifier = Modifier.size(40.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                contentDescription = "Delete flow",
+                                                tint = colors.error,
+                                                modifier = Modifier.size(19.dp),
+                                            )
                                         }
                                     }
                                 } else null,
@@ -214,7 +187,6 @@ fun FlowsScreen(
                 if (directFlows.isNotEmpty()) {
                     GroupedSection(title = "Balance & Numbers") {
                         directFlows.forEachIndexed { index, flow ->
-                            val hasSim = SimRoutingPolicy.hasMatchingSim(availableSims, flow.mccMnc)
                             val icon = if (flow.id.contains("balance") || flow.id.contains("data")) {
                                 Icons.Rounded.AccountBalanceWallet
                             } else {
@@ -225,10 +197,10 @@ fun FlowsScreen(
                                 subtitle = flow.description,
                                 icon = icon,
                                 iconTint = colors.carrierAccent(flow.mccMnc),
-                                enabled = !isRunning && hasSim,
+                                enabled = !isRunning,
                                 showDivider = index < directFlows.lastIndex,
-                                showChevron = false,
-                                trailingValue = if (hasSim) flow.defaultEntry else "No ${flow.networkName} SIM",
+                                showChevron = true,
+                                trailingValue = null,
                                 onClick = {
                                     haptics.tick()
                                     onLaunchFlow(flow)
@@ -239,8 +211,6 @@ fun FlowsScreen(
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(20.dp))
     }
 
     pendingDeleteFlow?.let { flow ->

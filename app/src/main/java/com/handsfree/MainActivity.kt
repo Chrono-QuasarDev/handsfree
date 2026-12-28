@@ -177,8 +177,8 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
 
-            LaunchedEffect(userPrefs.stepDelayMs) {
-                UssdExecutorService.stepDelayMs = userPrefs.stepDelayMs
+            LaunchedEffect(Unit) {
+                UssdExecutorService.stepDelayMs = 0L
             }
 
             LaunchedEffect(runnerState) {
@@ -204,21 +204,35 @@ class MainActivity : ComponentActivity() {
                 hasCallPermission = granted
                 val action = pendingAction
                 pendingAction = null
+                viewModel.updateAvailableSims(SimRouter.listActiveSims(this@MainActivity))
                 if (granted && action != null) {
                     action()
                 }
             }
 
-            val importFlowLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.OpenDocument(),
-            ) { uri ->
-                if (uri != null) {
-                    runCatching {
-                        contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    }.onSuccess { rawJson ->
-                        if (!rawJson.isNullOrBlank()) {
-                            viewModel.saveFlowFromJson(rawJson, source = "USER_IMPORTED")
-                        }
+            val phonePermissionsLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions(),
+            ) { results ->
+                if (results.containsKey(Manifest.permission.CALL_PHONE)) {
+                    hasCallPermission = results[Manifest.permission.CALL_PHONE] == true
+                } else {
+                    hasCallPermission = hasCallPhonePermission()
+                }
+                viewModel.updateAvailableSims(SimRouter.listActiveSims(this@MainActivity))
+            }
+
+            LaunchedEffect(userPrefs.onboardingCompleted, userPrefs.phonePermissionPrompted) {
+                if (userPrefs.onboardingCompleted && !userPrefs.phonePermissionPrompted) {
+                    val missing = buildList {
+                        if (!hasReadPhoneStatePermission()) add(Manifest.permission.READ_PHONE_STATE)
+                        if (!hasCallPhonePermission()) add(Manifest.permission.CALL_PHONE)
+                    }
+                    if (missing.isNotEmpty()) {
+                        appPreferences.setPhonePermissionPrompted(true)
+                        phonePermissionsLauncher.launch(missing.toTypedArray())
+                    } else {
+                        appPreferences.setPhonePermissionPrompted(true)
+                        viewModel.updateAvailableSims(SimRouter.listActiveSims(this@MainActivity))
                     }
                 }
             }
@@ -435,7 +449,7 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {
                 HandsfreeTheme(
                     darkTheme = darkTheme,
-                    highContrast = userPrefs.highContrastMode,
+                    highContrast = false,
                 ) {
                     val colors = HandsfreeTheme.colors
                     val haptics = LocalHapticFeedback.current
@@ -461,17 +475,19 @@ class MainActivity : ComponentActivity() {
                                 when {
                                     // Dedicated USSD instrument enters/exits vertically along the same axis
                                     targetState == RootDestination.SESSION ->
-                                        (slideInVertically(HandsfreeMotion.offsetSpring()) { it / 6 } + fadeIn()) togetherWith fadeOut()
+                                        (slideInVertically(HandsfreeMotion.offsetSpring()) { it / 8 } + fadeIn(HandsfreeMotion.floatSpring())) togetherWith
+                                            fadeOut(androidx.compose.animation.core.tween(140, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                                     initialState == RootDestination.SESSION ->
-                                        fadeIn() togetherWith (slideOutVertically(HandsfreeMotion.offsetSpring()) { it / 6 } + fadeOut())
+                                        fadeIn(androidx.compose.animation.core.tween(180)) togetherWith
+                                            (slideOutVertically(HandsfreeMotion.offsetSpring()) { it / 8 } + fadeOut(androidx.compose.animation.core.tween(140, easing = androidx.compose.animation.core.FastOutSlowInEasing)))
                                     // Pushed full-screen pages (Settings & Flow Setup) slide from trailing edge
                                     targetState == RootDestination.SETTINGS || targetState == RootDestination.SETUP ->
-                                        (slideInHorizontally(HandsfreeMotion.offsetSpring()) { it } + fadeIn()) togetherWith
-                                            (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { -it / 5 } + fadeOut())
+                                        (slideInHorizontally(HandsfreeMotion.offsetSpring()) { it / 2 } + fadeIn(HandsfreeMotion.floatSpring())) togetherWith
+                                            (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { -it / 6 } + fadeOut(androidx.compose.animation.core.tween(140, easing = androidx.compose.animation.core.FastOutSlowInEasing)))
                                     initialState == RootDestination.SETTINGS || initialState == RootDestination.SETUP ->
-                                        (slideInHorizontally(HandsfreeMotion.offsetSpring()) { -it / 5 } + fadeIn()) togetherWith
-                                            (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { it } + fadeOut())
-                                    else -> fadeIn() togetherWith fadeOut()
+                                        (slideInHorizontally(HandsfreeMotion.offsetSpring()) { -it / 6 } + fadeIn(androidx.compose.animation.core.tween(180))) togetherWith
+                                            (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { it / 2 } + fadeOut(androidx.compose.animation.core.tween(140, easing = androidx.compose.animation.core.FastOutSlowInEasing)))
+                                    else -> fadeIn(HandsfreeMotion.floatSpring()) togetherWith fadeOut(androidx.compose.animation.core.tween(140))
                                 }
                             }
                         },
@@ -536,7 +552,6 @@ class MainActivity : ComponentActivity() {
                                             state = preFlight,
                                             availableSims = uiState.availableSims,
                                             isRunning = runnerState.isRunning,
-                                            onEntryChange = { viewModel.updatePreFlightEntry(it) },
                                             onAmountChange = { viewModel.updatePreFlightAmount(it) },
                                             onVariableChange = { name, value ->
                                                 viewModel.updatePreFlightVariable(name, value)
@@ -587,15 +602,8 @@ class MainActivity : ComponentActivity() {
                                         availableSims = uiState.availableSims,
                                         onBack = { viewModel.closeSettings() },
                                         onOpenAutomation = { openAutomationConsistent() },
-                                        onStepDelayChange = { delayMs ->
-                                            UssdExecutorService.stepDelayMs = delayMs
-                                            scope.launch { appPreferences.setStepDelayMs(delayMs) }
-                                        },
                                         onThemeModeChange = { mode ->
                                             scope.launch { appPreferences.setThemeMode(mode) }
-                                        },
-                                        onHighContrastChange = { enabled ->
-                                            scope.launch { appPreferences.setHighContrastMode(enabled) }
                                         },
                                         onPreferredSimChange = { mccMnc, subId ->
                                             scope.launch { appPreferences.setPreferredSim(mccMnc, subId) }
@@ -670,11 +678,11 @@ class MainActivity : ComponentActivity() {
                                             } else {
                                                 val forward = targetState.ordinal >= initialState.ordinal
                                                 (slideInHorizontally(HandsfreeMotion.offsetSpring()) { w ->
-                                                    if (forward) w / 10 else -w / 10
-                                                } + fadeIn()) togetherWith
+                                                    if (forward) w / 16 else -w / 16
+                                                } + fadeIn(androidx.compose.animation.core.tween(180))) togetherWith
                                                     (slideOutHorizontally(HandsfreeMotion.offsetSpring()) { w ->
-                                                        if (forward) -w / 10 else w / 10
-                                                    } + fadeOut())
+                                                        if (forward) -w / 16 else w / 16
+                                                    } + fadeOut(androidx.compose.animation.core.tween(110)))
                                             }
                                         },
                                         label = "tab_content",
@@ -684,7 +692,6 @@ class MainActivity : ComponentActivity() {
                                                 automationEnabled = automationEnabled,
                                                 isRunning = runnerState.isRunning,
                                                 availableSims = uiState.availableSims,
-                                                savedFlowsCount = uiState.savedFlows.size,
                                                 latestHistory = uiState.history.firstOrNull(),
                                                 onOpenSettings = { viewModel.openSettings() },
                                                 onFixAutomation = { openAutomationConsistent() },
@@ -699,9 +706,6 @@ class MainActivity : ComponentActivity() {
                                                 libraryMessage = uiState.flowLibraryMessage,
                                                 onSelectFilter = { viewModel.setFlowFilter(it) },
                                                 onLaunchFlow = { flow -> triggerFlow(flow) },
-                                                onImportFlowJson = {
-                                                    importFlowLauncher.launch(arrayOf("application/json", "*/*"))
-                                                },
                                                 onDeleteSavedFlow = { viewModel.deleteSavedFlow(it) },
                                                 onDismissLibraryMessage = { viewModel.clearFlowLibraryMessage() },
                                             )
@@ -858,6 +862,10 @@ class MainActivity : ComponentActivity() {
 
     private fun hasCallPhonePermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun hasReadPhoneStatePermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) ==
             PackageManager.PERMISSION_GRANTED
 
     private fun isAutomationServiceEnabled(): Boolean {

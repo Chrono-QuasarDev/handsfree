@@ -95,25 +95,25 @@ fun HistoryScreen(
         DateTimeFormatter.ofPattern("MMM d · HH:mm").withZone(ZoneId.systemDefault())
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = HandsfreeTheme.spacing.screenPadding),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "History",
-                style = HandsfreeTypography.Display,
-                color = colors.textPrimary,
-            )
-            if (history.isNotEmpty()) {
+    val allowedCarriers = remember(availableSims) {
+        SimRoutingPolicy.accessibleCarriers(availableSims)
+    }
+    val filterOptions = remember(allowedCarriers, history) {
+        if (allowedCarriers == null) {
+            HISTORY_FILTER_OPTIONS
+        } else {
+            val present = allowedCarriers + history.map { it.mccMnc }
+            HISTORY_FILTER_OPTIONS.filter { (code, _) -> code == null || code in present }
+        }
+    }
+    val effectiveFilter = carrierFilter?.takeIf { code -> filterOptions.any { it.first == code } }
+
+    HandsfreeScrollPage(
+        title = "History",
+        contentSpacing = 20.dp,
+        actionsReservedWidth = 96.dp,
+        actions = if (history.isNotEmpty()) {
+            {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CircularIconButton(
                         icon = Icons.Rounded.FileDownload,
@@ -134,18 +134,21 @@ fun HistoryScreen(
                     )
                 }
             }
-        }
+        } else {
+            null
+        },
+    ) {
 
-        if (history.isNotEmpty()) {
+        if (history.isNotEmpty() && filterOptions.size > 2) {
             SegmentedControl(
-                options = HISTORY_FILTER_OPTIONS,
-                selected = carrierFilter,
+                options = filterOptions,
+                selected = effectiveFilter,
                 onSelect = { carrierFilter = it },
             )
         }
 
         AnimatedContent(
-            targetState = carrierFilter,
+            targetState = effectiveFilter,
             transitionSpec = { fadeIn() togetherWith fadeOut() },
             label = "history_filter_content",
         ) { filter ->
@@ -343,7 +346,6 @@ fun HistoryScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
     }
 
     if (showClearConfirm) {
