@@ -23,4 +23,7 @@ object OemTelephonyPackages {
         "com.sh.smart.caller",
         "com.miui.phone",
     )
+
+    fun isAllowed(packageName: String?): Boolean =
+        !packageName.isNullOrBlank() && packageName in ALLOWED
 }

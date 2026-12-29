@@ -22,7 +22,7 @@ class UssdExecutorService : AccessibilityService() {
 
     private val serviceDismissHandler: (ClassifiedScreen) -> Boolean = { screen ->
         cancelPendingActions()
-        UssdNodeExecutor.cancelOnUserStop(screen) { rootInActiveWindow }
+        UssdNodeExecutor.cancelOnUserStop(screen) { activeDialogRoot(null) }
     }
 
     override fun onServiceConnected() {
@@ -69,11 +69,16 @@ class UssdExecutorService : AccessibilityService() {
         }
 
         val root = activeDialogRoot(event) ?: run {
-            Log.d(TAG, "Ignoring event from $pkg: no active root")
+            Log.d(TAG, "Ignoring event from $pkg: no allowed telephony root")
+            return
+        }
+        val rootPkg = root.packageName?.toString().orEmpty()
+        if (!OemTelephonyPackages.isAllowed(rootPkg)) {
+            Log.d(TAG, "Ignoring event from $pkg: root belongs to $rootPkg")
             return
         }
         val parseNode = UssdNodeExecutor.toParseNode(root)
-        val screen = ScreenParser.parse(parseNode, sourcePackage = pkg)
+        val screen = ScreenParser.parse(parseNode, sourcePackage = rootPkg)
 
         if (pendingVerificationRunnable != null || pendingStepRunnable != null) {
             val screenClass = screen.screenClass
@@ -141,16 +146,40 @@ class UssdExecutorService : AccessibilityService() {
     }
 
     private fun activeDialogRoot(event: AccessibilityEvent?): AccessibilityNodeInfo? {
-        rootInActiveWindow?.let { return it }
-        var node = event?.source ?: return null
-        var depth = 0
-        while (depth < 12) {
-            val parent = node.parent ?: break
-            node = parent
-            depth++
-        }
-        return node
+        rootInActiveWindow?.takeIf { isAllowedTelephonyNode(it) }?.let { return it }
+
+        val eventPkg = event?.packageName?.toString()
+        val eventSourceRoot = event?.source?.let { source ->
+            var node = source
+            var depth = 0
+            while (depth < 12) {
+                val parent = node.parent ?: break
+                node = parent
+                depth++
+            }
+            node
+        }?.takeIf { isAllowedTelephonyNode(it) }
+        if (eventSourceRoot != null) return eventSourceRoot
+
+        // Fallback for overlay/dialog telephony windows when Handsfree still holds active focus.
+        return runCatching {
+            val candidates = windows
+            if (!eventPkg.isNullOrBlank()) {
+                candidates.firstOrNull { win ->
+                    val root = win.root ?: return@firstOrNull false
+                    root.packageName?.toString() == eventPkg && isAllowedTelephonyNode(root)
+                }?.root
+            } else {
+                candidates.firstOrNull { win ->
+                    (win.isFocused || win.isActive) &&
+                        win.root?.let(::isAllowedTelephonyNode) == true
+                }?.root
+            }
+        }.getOrNull()
     }
+
+    private fun isAllowedTelephonyNode(node: AccessibilityNodeInfo): Boolean =
+        OemTelephonyPackages.isAllowed(node.packageName?.toString())
 
     private fun scheduleTypingStep(
         runner: ActiveFlowRunner,
