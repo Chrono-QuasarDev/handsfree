@@ -262,7 +262,7 @@ object FlowCatalog {
         return CatalogFlow(
             id = flow.id,
             title = flow.name,
-            shortTitle = flow.name.take(18),
+            shortTitle = flow.name.trim(),
             networkName = carrierLabel(flow.networkMccMnc),
             mccMnc = flow.networkMccMnc,
             defaultEntry = flow.entry,
