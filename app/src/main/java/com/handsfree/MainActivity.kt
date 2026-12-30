@@ -181,6 +181,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 UssdExecutorService.stepDelayMs = 0L
+                viewModel.syncFromAtlas(applicationContext, force = false)
             }
 
             LaunchedEffect(runnerState) {
@@ -674,10 +675,12 @@ class MainActivity : ComponentActivity() {
                                                     savedFlows = uiState.savedFlows,
                                                     isRunning = runnerState.isRunning,
                                                     libraryMessage = uiState.flowLibraryMessage,
+                                                    isSyncingAtlas = uiState.isSyncingAtlas,
                                                     onSelectFilter = { viewModel.setFlowFilter(it) },
                                                     onLaunchFlow = { flow -> triggerFlow(flow) },
                                                     onDeleteSavedFlow = { viewModel.deleteSavedFlow(it) },
                                                     onDismissLibraryMessage = { viewModel.clearFlowLibraryMessage() },
+                                                    onSyncAtlas = { viewModel.syncFromAtlas(applicationContext, force = true) },
                                                 )
                                                 AppTab.HISTORY -> HistoryScreen(
                                                     history = uiState.history,

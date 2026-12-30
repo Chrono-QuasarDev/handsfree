@@ -1,9 +1,11 @@
 package com.handsfree.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.handsfree.core.engine.UssdOutcomeResolver
+import com.handsfree.data.AtlasBundleSync
 import com.handsfree.data.CatalogFlow
 import com.handsfree.data.FavoriteRecipient
 import com.handsfree.data.FlowCatalog
@@ -15,11 +17,13 @@ import com.handsfree.data.toHistoryStatus
 import com.handsfree.exec.FlowUiState
 import com.handsfree.telecom.SimProfile
 import com.handsfree.telecom.SimRoutingPolicy
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class AppTab(val label: String) {
     HOME("Home"),
@@ -117,6 +121,7 @@ data class HandsfreeUiState(
     val availableSims: List<SimProfile> = emptyList(),
     val flowLibraryMessage: String? = null,
     val activeFavoritePhone: String? = null,
+    val isSyncingAtlas: Boolean = false,
 )
 
 /**
@@ -138,6 +143,7 @@ class HandsfreeViewModel(
     private var lastRunAmountPrefill: String? = null
     private var lastRunStartedAtMs: Long = 0L
     private var nextHistoryId: Long = 1L
+    private var hasAutoSyncedAtlas: Boolean = false
 
     init {
         repository?.let { repo ->
@@ -323,6 +329,35 @@ class HandsfreeViewModel(
 
     fun clearFlowLibraryMessage() {
         _uiState.update { it.copy(flowLibraryMessage = null) }
+    }
+
+    fun syncFromAtlas(context: Context, force: Boolean = false) {
+        val repo = repository ?: return
+        if (!force && hasAutoSyncedAtlas) return
+        if (_uiState.value.isSyncingAtlas) return
+        hasAutoSyncedAtlas = true
+        _uiState.update { it.copy(isSyncingAtlas = true) }
+        val appContext = context.applicationContext
+        val targets = _uiState.value.availableSims
+            .mapNotNull { it.mccMnc.takeIf(String::isNotBlank) }
+            .distinct()
+            .ifEmpty { listOf("620-01", "620-02", "620-03") }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                AtlasBundleSync.syncCarriers(
+                    context = appContext,
+                    repository = repo,
+                    mccMncList = targets,
+                    force = force,
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    isSyncingAtlas = false,
+                    flowLibraryMessage = result.toSummaryMessage(),
+                )
+            }
+        }
     }
 
     fun saveFlowFromJson(rawJson: String, source: String) {
