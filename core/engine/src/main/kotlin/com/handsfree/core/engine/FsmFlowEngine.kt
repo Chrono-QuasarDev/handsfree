@@ -104,7 +104,8 @@ class FsmFlowEngine(
             ).also { terminal = it }
         }
 
-        if (state.matchText.isNotEmpty() && !matchesAnyText(screen.messageText, state.matchText)) {
+        val isMenuNavigation = state.action is FsmAction.SelectOption || state.action is FsmAction.SendNextPage
+        if (!isMenuNavigation && state.matchText.isNotEmpty() && !matchesAnyText(screen.messageText, state.matchText)) {
             return pause("Screen did not match expected state '${state.id}'", screen.messageText, latch = false)
         }
 

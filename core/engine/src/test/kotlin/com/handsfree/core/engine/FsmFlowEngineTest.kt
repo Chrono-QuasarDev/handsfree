@@ -390,4 +390,56 @@ class FsmFlowEngineTest {
         )
         assertTrue(FsmFlowJson.validate(invalidRef).any { it.path.contains("synonymVar") })
     }
+
+    @Test
+    fun `selectOption proceeds past rotating carrier promo banner while inputVar keeps matchText strict`() {
+        val flow = FsmFlow(
+            id = "telecel-gh-cash-balance",
+            version = 1,
+            networkMccMnc = "620-02",
+            name = "Telecel Cash Balance",
+            entry = "*110#",
+            category = "balance",
+            variables = mapOf("amount" to FlowVariable(type = "amount_ghs", label = "Amount")),
+            startState = "root",
+            states = listOf(
+                FsmState(
+                    id = "root",
+                    matchText = listOf("Telecel Cash"),
+                    action = FsmAction.SelectOption(synonyms = listOf("My Account"), nextState = "amount"),
+                ),
+                FsmState(
+                    id = "amount",
+                    matchText = listOf("Enter amount"),
+                    action = FsmAction.InputVar(varName = "amount", nextState = "done"),
+                ),
+                FsmState(id = "done", action = FsmAction.StopForPin()),
+            ),
+        )
+        val engine = FsmFlowEngine(flow, variables = mapOf("amount" to "1"))
+        val livePromoRoot = UssdScreen(
+            "com.android.phone",
+            "Save time. Use the Telecel Play App today",
+            listOf(
+                Option(1, "Send Money"),
+                Option(2, "Withdraw Cash"),
+                Option(3, "Airtime and Bundles"),
+                Option(4, "Make Payments"),
+                Option(5, "Financial Services"),
+                Option(6, "My Account"),
+                Option(7, "Self Service"),
+            ),
+            InputField(false, null),
+        )
+        assertEquals(FsmResult.TapOption("root", "My Account", 6), engine.onScreen(livePromoRoot))
+
+        val unexpectedInput = UssdScreen(
+            "com.android.phone",
+            "Unexpected screen",
+            emptyList(),
+            InputField(false, null),
+        )
+        val paused = engine.onScreen(unexpectedInput)
+        assertTrue(paused is FsmResult.PausedForGuide && paused.reason.contains("did not match expected state 'amount'"))
+    }
 }
