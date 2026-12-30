@@ -339,7 +339,7 @@ class HandsfreeViewModel(
         _uiState.update { it.copy(isSyncingAtlas = true) }
         val appContext = context.applicationContext
         val targets = _uiState.value.availableSims
-            .mapNotNull { it.mccMnc.takeIf(String::isNotBlank) }
+            .mapNotNull { it.mccMnc?.takeIf(String::isNotBlank) }
             .distinct()
             .ifEmpty { listOf("620-01", "620-02", "620-03") }
         viewModelScope.launch {
