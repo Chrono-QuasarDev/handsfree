@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,10 +61,12 @@ fun FlowsScreen(
     savedFlows: List<CatalogFlow>,
     isRunning: Boolean,
     libraryMessage: String?,
+    isSyncingAtlas: Boolean = false,
     onSelectFilter: (String?) -> Unit,
     onLaunchFlow: (CatalogFlow) -> Unit,
     onDeleteSavedFlow: (String) -> Unit,
     onDismissLibraryMessage: () -> Unit,
+    onSyncAtlas: () -> Unit = {},
 ) {
     val colors = HandsfreeTheme.colors
     val haptics = LocalHapticFeedback.current
@@ -118,6 +121,23 @@ fun FlowsScreen(
                     }
                 }
             }
+        }
+
+        GroupedSection {
+            GroupedNavRow(
+                title = if (isSyncingAtlas) "Syncing from Atlas…" else "Sync from Atlas",
+                subtitle = if (isSyncingAtlas) "Checking latest published flows" else "Pull updates for active carriers",
+                icon = Icons.Rounded.Sync,
+                iconTint = colors.brandPrimary,
+                enabled = !isSyncingAtlas && !isRunning,
+                showDivider = false,
+                showChevron = false,
+                trailingValue = null,
+                onClick = {
+                    haptics.tick()
+                    onSyncAtlas()
+                },
+            )
         }
 
         if (filterOptions.size > 2) {
