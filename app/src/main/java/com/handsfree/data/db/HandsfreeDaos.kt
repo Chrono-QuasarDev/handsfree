@@ -40,6 +40,12 @@ interface SavedFlowDao {
 
     @Query("DELETE FROM saved_flows WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM saved_flows WHERE source = :source")
+    suspend fun deleteBySource(source: String)
+
+    @Query("DELETE FROM saved_flows WHERE source = :source AND id NOT IN (:keepIds)")
+    suspend fun deleteBySourceNotIn(source: String, keepIds: List<String>)
 }
 
 @Dao

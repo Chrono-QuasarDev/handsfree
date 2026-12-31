@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
@@ -348,26 +349,29 @@ private fun OutcomeStateView(session: ActiveFlowSession) {
     val reduceMotion = LocalReduceMotion.current
 
     val status = session.outcomeStatus ?: HistoryStatus.UNKNOWN
-    val (badgeBg, badgeFg, headingText) = when (status) {
-        HistoryStatus.CONFIRMED -> Triple(colors.confirmedContainer, colors.confirmed, "${session.flow.shortTitle} Complete")
-        HistoryStatus.FAILED -> Triple(colors.errorContainer, colors.error, "${session.flow.shortTitle} Failed")
-        HistoryStatus.HALTED -> Triple(colors.errorContainer, colors.error, "${session.flow.shortTitle} Stopped")
-        HistoryStatus.PENDING -> Triple(colors.pendingContainer, colors.pending, "${session.flow.shortTitle} Pending")
-        HistoryStatus.STOPPED -> Triple(colors.elevated, colors.textSecondary, "Cancelled")
-        HistoryStatus.UNKNOWN -> Triple(colors.brandContainer, colors.brandPrimary, "${session.flow.shortTitle} Done")
+    val isPinGate = status == HistoryStatus.HALTED &&
+        session.summary.contains("PinGate", ignoreCase = true)
+    val (badgeBg, badgeFg, headingText) = when {
+        isPinGate -> Triple(colors.brandContainer, colors.brandPrimary, "Enter your PIN")
+        status == HistoryStatus.CONFIRMED -> Triple(colors.confirmedContainer, colors.confirmed, "${session.flow.shortTitle} Complete")
+        status == HistoryStatus.FAILED -> Triple(colors.errorContainer, colors.error, "${session.flow.shortTitle} Failed")
+        status == HistoryStatus.HALTED -> Triple(colors.errorContainer, colors.error, "${session.flow.shortTitle} Stopped")
+        status == HistoryStatus.PENDING -> Triple(colors.pendingContainer, colors.pending, "${session.flow.shortTitle} Pending")
+        status == HistoryStatus.STOPPED -> Triple(colors.elevated, colors.textSecondary, "Cancelled")
+        else -> Triple(colors.brandContainer, colors.brandPrimary, "${session.flow.shortTitle} Done")
     }
 
     val badgeScale = remember { Animatable(if (reduceMotion) 1f else 0.7f) }
     val checkProgress = remember { Animatable(if (reduceMotion) 1f else 0f) }
 
     // Synchronized haptic + visual arrival on the exact same frame
-    LaunchedEffect(status) {
-        if (status == HistoryStatus.CONFIRMED || status == HistoryStatus.FAILED || status == HistoryStatus.HALTED) {
+    LaunchedEffect(status, isPinGate) {
+        if (!isPinGate && (status == HistoryStatus.CONFIRMED || status == HistoryStatus.FAILED || status == HistoryStatus.HALTED)) {
             haptics.confirmPulse()
         }
         if (!reduceMotion) {
             badgeScale.animateTo(1f, HandsfreeMotion.outcomeSpring())
-            if (status == HistoryStatus.CONFIRMED || status == HistoryStatus.UNKNOWN) {
+            if (!isPinGate && (status == HistoryStatus.CONFIRMED || status == HistoryStatus.UNKNOWN)) {
                 checkProgress.animateTo(1f, tween(340))
             }
         }
@@ -402,25 +406,31 @@ private fun OutcomeStateView(session: ActiveFlowSession) {
                 .background(badgeBg),
             contentAlignment = Alignment.Center,
         ) {
-            when (status) {
-                HistoryStatus.CONFIRMED, HistoryStatus.UNKNOWN -> AnimatedCheckmark(
+            when {
+                isPinGate -> Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = badgeFg,
+                    modifier = Modifier.size(36.dp),
+                )
+                status == HistoryStatus.CONFIRMED || status == HistoryStatus.UNKNOWN -> AnimatedCheckmark(
                     progress = checkProgress.value,
                     color = badgeFg,
                     modifier = Modifier.size(38.dp),
                 )
-                HistoryStatus.FAILED, HistoryStatus.HALTED -> Icon(
+                status == HistoryStatus.FAILED || status == HistoryStatus.HALTED -> Icon(
                     imageVector = Icons.Rounded.PriorityHigh,
                     contentDescription = null,
                     tint = badgeFg,
                     modifier = Modifier.size(38.dp),
                 )
-                HistoryStatus.PENDING -> Icon(
+                status == HistoryStatus.PENDING -> Icon(
                     imageVector = Icons.Rounded.Schedule,
                     contentDescription = null,
                     tint = badgeFg,
                     modifier = Modifier.size(36.dp),
                 )
-                HistoryStatus.STOPPED -> Icon(
+                else -> Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = null,
                     tint = badgeFg,

@@ -136,6 +136,15 @@ class HandsfreeRepository(private val db: HandsfreeDatabase) {
         db.savedFlowDao().deleteById(id)
     }
 
+    suspend fun pruneAtlasFlows(mccMnc: String, keepIds: List<String>) {
+        val source = "atlas:$mccMnc"
+        if (keepIds.isEmpty()) {
+            db.savedFlowDao().deleteBySource(source)
+        } else {
+            db.savedFlowDao().deleteBySourceNotIn(source, keepIds)
+        }
+    }
+
     suspend fun saveFavorite(
         label: String,
         phoneNumber: String,
