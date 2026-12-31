@@ -442,4 +442,71 @@ class FsmFlowEngineTest {
         val paused = engine.onScreen(unexpectedInput)
         assertTrue(paused is FsmResult.PausedForGuide && paused.reason.contains("did not match expected state 'amount'"))
     }
+
+    @Test
+    fun `replays full live Telecel Cash Balance flow through Main Account and stops at Enter pin`() {
+        val flow = FsmFlow(
+            id = "telecel-gh-cash-balance",
+            version = 1,
+            networkMccMnc = "620-02",
+            name = "Telecel Cash Balance",
+            entry = "*110#",
+            category = "balance",
+            startState = "root",
+            states = listOf(
+                FsmState("root", action = FsmAction.SelectOption(listOf("My Account"), "balance")),
+                FsmState("balance", action = FsmAction.SelectOption(listOf("Check Balance"), "account")),
+                FsmState("account", action = FsmAction.SelectOption(listOf("Main Account", "Main Wallet", "Main"), "pin")),
+                FsmState("pin", action = FsmAction.StopForPin()),
+            ),
+        )
+        val engine = FsmFlowEngine(flow)
+
+        assertEquals(
+            FsmResult.TapOption("root", "My Account", 6),
+            engine.onScreen(
+                UssdScreen(
+                    "com.android.phone",
+                    "Save time. Use the Telecel Play App today",
+                    listOf(
+                        Option(1, "Send Money"),
+                        Option(2, "Withdraw Cash"),
+                        Option(3, "Airtime and Bundles"),
+                        Option(4, "Make Payments"),
+                        Option(5, "Financial Services"),
+                        Option(6, "My Account"),
+                        Option(7, "Self Service"),
+                    ),
+                    InputField(false, null),
+                ),
+            ),
+        )
+        assertEquals(
+            FsmResult.TapOption("balance", "Check Balance", 1),
+            engine.onScreen(
+                UssdScreen(
+                    "com.android.phone",
+                    "My Account",
+                    listOf(Option(1, "Check Balance"), Option(2, "Mini Statement"), Option(0, "Back")),
+                    InputField(false, null),
+                ),
+            ),
+        )
+        assertEquals(
+            FsmResult.TapOption("account", "Main Account", 1),
+            engine.onScreen(
+                UssdScreen(
+                    "com.android.phone",
+                    "Check Balance",
+                    listOf(Option(1, "Main Account"), Option(0, "Back")),
+                    InputField(false, null),
+                ),
+            ),
+        )
+        assertTrue(
+            engine.onScreen(
+                UssdScreen("com.android.phone", "Enter pin", emptyList(), InputField(false, null)),
+            ) is FsmResult.StopForPin,
+        )
+    }
 }

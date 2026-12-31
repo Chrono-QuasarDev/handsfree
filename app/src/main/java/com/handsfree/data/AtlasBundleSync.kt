@@ -137,14 +137,23 @@ object AtlasBundleSync {
                     unchanged += 1
                     continue
                 }
+                val keepIds = mutableListOf<String>()
+                var hadParseError = false
                 for (rawFlow in fetched.flowsJson) {
                     when (val saved = repository.saveFlowFromJson(rawFlow, source = "atlas:$mccMnc")) {
-                        is SaveFlowResult.Success -> synced += 1
+                        is SaveFlowResult.Success -> {
+                            synced += 1
+                            keepIds += saved.flowId
+                        }
                         is SaveFlowResult.Error -> {
                             skipped += 1
+                            hadParseError = true
                             errors += "${mccMnc}: ${saved.message}"
                         }
                     }
+                }
+                if (!hadParseError) {
+                    repository.pruneAtlasFlows(mccMnc, keepIds)
                 }
                 if (!fetched.etag.isNullOrBlank()) {
                     prefs.edit().putString("$KEY_ETAG_PREFIX$mccMnc", fetched.etag).apply()
