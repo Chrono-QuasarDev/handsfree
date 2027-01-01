@@ -234,13 +234,12 @@ fun FlowSetupScreen(
                                 field.name.contains("recipient", ignoreCase = true) ||
                                 field.name.contains("number", ignoreCase = true) ||
                                 field.type.equals("phone", ignoreCase = true)
-                            val isValid = if (raw.trim().isEmpty()) {
-                                !field.required
-                            } else {
+                            val trimmed = raw.trim()
+                            val hasPatternError = trimmed.isNotEmpty() && (
                                 field.pattern?.let { p ->
-                                    runCatching { Regex(p).matches(raw.trim()) }.getOrDefault(false)
-                                } ?: true
-                            }
+                                    !runCatching { Regex(p).matches(trimmed) }.getOrDefault(false)
+                                } ?: false
+                                )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -250,8 +249,12 @@ fun FlowSetupScreen(
                                     value = raw,
                                     onValueChange = { onVariableChange(field.name, it) },
                                     label = field.label,
-                                    supportingText = if (isValid) null else "Invalid ${field.label.lowercase()}",
-                                    isError = !isValid,
+                                    supportingText = when {
+                                        hasPatternError -> "Invalid ${field.label.lowercase()}"
+                                        field.name.equals("reference", ignoreCase = true) && trimmed.isEmpty() -> "Optional · defaults to Handsfree"
+                                        else -> null
+                                    },
+                                    isError = hasPatternError,
                                     keyboardType = if (isPhoneLike) KeyboardType.Phone else KeyboardType.Text,
                                     modifier = Modifier.weight(1f),
                                 )
