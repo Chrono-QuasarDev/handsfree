@@ -245,15 +245,16 @@ fun FlowSetupScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                val fieldLabel = if (field.name.equals("reference", ignoreCase = true) || !field.required) {
+                                    if (field.label.contains("optional", ignoreCase = true)) field.label else "${field.label} (optional)"
+                                } else {
+                                    field.label
+                                }
                                 IncognitoInput(
                                     value = raw,
                                     onValueChange = { onVariableChange(field.name, it) },
-                                    label = field.label,
-                                    supportingText = when {
-                                        hasPatternError -> "Invalid ${field.label.lowercase()}"
-                                        field.name.equals("reference", ignoreCase = true) && trimmed.isEmpty() -> "Optional · defaults to Handsfree"
-                                        else -> null
-                                    },
+                                    label = fieldLabel,
+                                    supportingText = if (hasPatternError) "Invalid ${field.label.lowercase()}" else null,
                                     isError = hasPatternError,
                                     keyboardType = if (isPhoneLike) KeyboardType.Phone else KeyboardType.Text,
                                     modifier = Modifier.weight(1f),
@@ -295,13 +296,6 @@ fun FlowSetupScreen(
                             )
                         }
                     }
-                }
-            }
-
-            // Quiet preview of automated steps
-            GroupedSection(title = "Steps") {
-                Box(modifier = Modifier.padding(16.dp)) {
-                    FlowStepStrip(steps = flow.stepsPreview)
                 }
             }
 
