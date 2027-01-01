@@ -44,7 +44,12 @@ class StabilityTracker(
                 .joinToString("|") { "${it.key}:${it.label}" }
             val inputSig = screen.inputField?.let { "input:${it.isPassword}" } ?: "no-input"
             val buttonSig = screen.buttons.sorted().joinToString(",")
-            return "${screen.screenClass}::$sortedOptions::$inputSig::$buttonSig"
+            val promptSig = if (screen.screenClass is ScreenClass.Input) {
+                screen.title.trim().lowercase().replace(Regex("\\s+"), " ")
+            } else {
+                ""
+            }
+            return "${screen.screenClass}::$sortedOptions::$inputSig::$buttonSig::$promptSig"
         }
     }
 }

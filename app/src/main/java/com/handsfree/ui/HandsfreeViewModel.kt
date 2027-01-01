@@ -78,7 +78,7 @@ data class PreFlightState(
             } else {
                 val raw = variableValues[field.name].orEmpty().trim()
                 if (raw.isEmpty()) {
-                    !field.required
+                    !field.required || field.name.equals("reference", ignoreCase = true)
                 } else {
                     field.pattern?.let { pattern ->
                         runCatching { Regex(pattern).matches(raw) }.getOrDefault(false)
@@ -92,6 +92,11 @@ data class PreFlightState(
 
     fun resolvedVariables(): Map<String, String> = buildMap {
         putAll(variableValues.mapValues { it.value.trim() })
+        flow.variables.forEach { field ->
+            if (field.name.equals("reference", ignoreCase = true) && get(field.name).isNullOrBlank()) {
+                put(field.name, "Handsfree")
+            }
+        }
         val amountField = flow.variables.firstOrNull { isAmountField(it.name, it.type) }
         if (amountField != null) {
             put(amountField.name, amountText.trim())
