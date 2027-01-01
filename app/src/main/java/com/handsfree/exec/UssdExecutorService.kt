@@ -41,9 +41,23 @@ class UssdExecutorService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val now = System.currentTimeMillis()
         val runner = activeRunner ?: run {
             cancelPendingActions()
             cancelWatchdog()
+            if (FlowCoordinator.isAwaitingPinResult(now) &&
+                event?.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+            ) {
+                val pkg = event?.packageName?.toString().orEmpty()
+                if (pkg in OemTelephonyPackages.ALLOWED) {
+                    val root = activeDialogRoot(event)
+                    val rootPkg = root?.packageName?.toString().orEmpty()
+                    if (root != null && OemTelephonyPackages.isAllowed(rootPkg)) {
+                        val screen = ScreenParser.parse(UssdNodeExecutor.toParseNode(root), sourcePackage = rootPkg)
+                        FlowCoordinator.onPostPinScreen(screen, now)
+                    }
+                }
+            }
             return
         }
         armWatchdogIfNeeded(runner)
@@ -56,7 +70,6 @@ class UssdExecutorService : AccessibilityService() {
             return
         }
 
-        val now = System.currentTimeMillis()
         if ((pendingVerificationRunnable != null || pendingStepRunnable != null) &&
             event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         ) {

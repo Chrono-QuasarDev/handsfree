@@ -36,6 +36,14 @@ object FlowCoordinator {
     private var dismissHandler: ((ClassifiedScreen) -> Boolean)? = null
     private var lastScreen: ClassifiedScreen? = null
     private var sessionGeneration: Long = 0L
+    private var awaitingPinResult: Boolean = false
+    private var pinWaitFlowId: String = ""
+    private var pinWaitExpiresAtMs: Long = 0L
+    private var pinWaitLogLines: List<String> = emptyList()
+
+    private const val PIN_WAIT_WINDOW_MS = 60_000L
+    private val PIN_TEXT_REGEX = Regex("\\b(?:pin|passcode|password|secret)\\b", RegexOption.IGNORE_CASE)
+    private val TRANSIENT_WAIT_REGEX = Regex("\\b(?:please\\s+wait|processing|loading)\\b", RegexOption.IGNORE_CASE)
 
     private data class DismissTarget(
         val screen: ClassifiedScreen,
@@ -150,6 +158,10 @@ object FlowCoordinator {
         synchronized(this) {
             sessionGeneration++
             lastScreen = null
+            awaitingPinResult = false
+            pinWaitFlowId = ""
+            pinWaitExpiresAtMs = 0L
+            pinWaitLogLines = emptyList()
             UssdExecutorService.activeRunner = runner
         }
 
@@ -194,10 +206,19 @@ object FlowCoordinator {
                 val doneText = runner.completionSummary?.let { "Done — $it" }
                     ?: "Done — ${runner.flowId} completed"
                 val screenText = screen.rawText.ifBlank { screen.title }.takeIf { it.isNotBlank() }
+                val logs = runner.sessionLog.entries.map { it.formatLine() }
+                if (haltReason == "PinGate") {
+                    awaitingPinResult = true
+                    pinWaitFlowId = runner.flowId
+                    pinWaitExpiresAtMs = nowMs + PIN_WAIT_WINDOW_MS
+                    pinWaitLogLines = logs
+                } else {
+                    awaitingPinResult = false
+                }
                 _state.value = FlowUiState(
                     isRunning = false,
                     statusText = if (haltReason == null) doneText else "Halted: $haltReason",
-                    logLines = runner.sessionLog.entries.map { it.formatLine() },
+                    logLines = logs,
                     lastResultText = screenText,
                     lastResultTimestampMs = nowMs,
                 )
@@ -224,11 +245,53 @@ object FlowCoordinator {
     }
 
     @Synchronized
+    fun isAwaitingPinResult(nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (!awaitingPinResult) return false
+        if (nowMs > pinWaitExpiresAtMs) {
+            awaitingPinResult = false
+            return false
+        }
+        return true
+    }
+
+    /**
+     * Passively observes the carrier's post-PIN result screen (never types, clicks, or reads PIN text).
+     * Transitions the UI from "Enter your PIN" to the resolved outcome screen once a non-input
+     * result or error dialog replaces the PIN prompt.
+     */
+    @Synchronized
+    fun onPostPinScreen(screen: ClassifiedScreen, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (!isAwaitingPinResult(nowMs)) return false
+        if (screen.inputField?.isPassword == true || screen.screenClass is ScreenClass.Input) return false
+        val screenText = screen.rawText.ifBlank { screen.title }.trim()
+        if (screenText.isEmpty()) return false
+        if (PIN_TEXT_REGEX.containsMatchIn(screenText) && screenText.length < 40) return false
+        if (screen.screenClass == ScreenClass.Transient || TRANSIENT_WAIT_REGEX.containsMatchIn(screenText)) return false
+
+        val flowId = pinWaitFlowId
+        val logs = pinWaitLogLines
+        awaitingPinResult = false
+        pinWaitFlowId = ""
+        pinWaitExpiresAtMs = 0L
+        pinWaitLogLines = emptyList()
+
+        _state.value = FlowUiState(
+            isRunning = false,
+            statusText = "Done — ${flowId.ifBlank { "flow" }} completed",
+            logLines = logs,
+            lastResultText = screenText,
+            lastResultTimestampMs = nowMs,
+        )
+        return true
+    }
+
+    @Synchronized
     fun onNodeHalt(screen: ClassifiedScreen, reason: String, nowMs: Long = System.currentTimeMillis()) {
         val runner = UssdExecutorService.activeRunner ?: return
         runner.recordExternalHalt(reason, screen.screenClass, nowMs)
         UssdExecutorService.activeRunner = null
         lastScreen = null
+        awaitingPinResult = false
         val screenText = screen.rawText.ifBlank { screen.title }.takeIf { it.isNotBlank() }
         _state.value = FlowUiState(
             isRunning = false,
@@ -245,6 +308,10 @@ object FlowCoordinator {
         allowDismiss: Boolean = true,
     ) {
         val dismissTarget = synchronized(this) {
+            awaitingPinResult = false
+            pinWaitFlowId = ""
+            pinWaitExpiresAtMs = 0L
+            pinWaitLogLines = emptyList()
             val runner = UssdExecutorService.activeRunner
             val currentScreen = lastScreen
             if (runner != null) {
