@@ -422,12 +422,23 @@ class HandsfreeViewModel(
         viewModelScope.launch { repo.deleteFavorite(id) }
     }
 
+    private var lastObservedAwaitingPin: Boolean = false
+
     fun onCoordinatorStateChanged(runnerState: FlowUiState, nowMs: Long = System.currentTimeMillis()) {
         val wasRunning = lastObservedRunning
+        val wasAwaitingPin = lastObservedAwaitingPin
+        val isPinWait = !runnerState.isRunning &&
+            runnerState.statusText.contains("PinGate", ignoreCase = true)
         lastObservedRunning = runnerState.isRunning
-        if (wasRunning && !runnerState.isRunning) {
-            val flow = lastRunFlow ?: FlowCatalog.bundled.first()
-            val entryCode = lastRunEntry.ifBlank { flow.defaultEntry }
+        lastObservedAwaitingPin = isPinWait
+
+        val transitionedFromRun = wasRunning && !runnerState.isRunning
+        val transitionedFromPin = wasAwaitingPin && !runnerState.isRunning && !isPinWait && !runnerState.lastResultText.isNullOrBlank()
+
+        if (transitionedFromRun || transitionedFromPin) {
+            val currentSession = _uiState.value.activeSession
+            val flow = lastRunFlow ?: currentSession?.flow ?: FlowCatalog.bundled.first()
+            val entryCode = lastRunEntry.ifBlank { currentSession?.entryCode ?: flow.defaultEntry }
             val resolved = UssdOutcomeResolver.resolve(runnerState.statusText, runnerState.lastResultText)
             val status = resolved.status.toHistoryStatus()
             val entry = HistoryEntry(
@@ -443,7 +454,7 @@ class HandsfreeViewModel(
                 txId = resolved.txId,
                 amountGhs = resolved.amountGhs,
                 feeGhs = resolved.feeGhs,
-                simLabel = lastRunSimLabel,
+                simLabel = lastRunSimLabel ?: currentSession?.simLabel,
             )
             _uiState.update { state ->
                 state.copy(
@@ -457,23 +468,25 @@ class HandsfreeViewModel(
                         txId = resolved.txId,
                         amountGhs = resolved.amountGhs,
                         feeGhs = resolved.feeGhs,
-                        prefillAmountText = lastRunAmountPrefill,
-                        startedAtMs = lastRunStartedAtMs,
-                        subscriptionId = lastRunSubscriptionId,
-                        simLabel = lastRunSimLabel,
+                        prefillAmountText = lastRunAmountPrefill ?: currentSession?.prefillAmountText,
+                        startedAtMs = if (lastRunStartedAtMs > 0L) lastRunStartedAtMs else (currentSession?.startedAtMs ?: 0L),
+                        subscriptionId = lastRunSubscriptionId ?: currentSession?.subscriptionId,
+                        simLabel = lastRunSimLabel ?: currentSession?.simLabel,
                     ),
                 )
             }
-            val repo = repository
-            if (repo != null) {
-                viewModelScope.launch { repo.recordHistory(entry) }
-            } else {
-                _uiState.update { it.copy(history = listOf(entry) + it.history) }
+            if (!isPinWait) {
+                val repo = repository
+                if (repo != null) {
+                    viewModelScope.launch { repo.recordHistory(entry) }
+                } else {
+                    _uiState.update { it.copy(history = listOf(entry) + it.history) }
+                }
+                lastRunFlow = null
+                lastRunSubscriptionId = null
+                lastRunSimLabel = null
+                lastRunAmountPrefill = null
             }
-            lastRunFlow = null
-            lastRunSubscriptionId = null
-            lastRunSimLabel = null
-            lastRunAmountPrefill = null
         }
     }
 
